@@ -23,11 +23,16 @@ that nobody has yet sat at a computer of that kind and used it for an edit.
 
 ## Works, with limits
 
-* **Large projects.** Tests use generated timelines with a few hundred clips. Nobody has yet cut a long film with it.
+* **Large projects.** Tests use generated timelines of up to 2,000 clips and two hours. Nobody has yet cut a long film with it.
 * **Playback speed.** Two or three layers of 1080p should play smoothly on ordinary graphics. 4K with many effects will drop
   frames. Lower the viewer's quality or make proxies.
 * **HDR and camera colour.** HDR and camera log footage can be read and brought into Rec.709. The timeline itself is Rec.709, and
   there is no HDR export or HDR viewing.
+* **Memory.** A long project settles at about 2.5 GB, and an export can take it past 3.5 GB. On a computer with 8 GB, close other large programs first.
+* **Without a graphics card.** A 1080p export runs at about 5 to 8 frames a second on a small processor. A few effects, such as strong lens blur and
+  noise reduction, can take many seconds for each frame there.
+* **Automatic colour.** Auto balance goes too far when one colour fills the picture, such as a close-up of a face.
+* **AVI files with MP3 sound.** The sound can be about 25 thousandths of a second late.
 * **Interchange.** Cuts, positions, speeds and simple transitions travel. Effects and grades are Splicewell's own and stay behind.
 * **Windows and open files.** While a clip is in use, Windows may refuse to rename or delete its file until the project is closed.
 
