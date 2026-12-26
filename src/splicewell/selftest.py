@@ -24,7 +24,7 @@ ENCODERS = {
     "On the processor": ("libx264", "libx265", "libsvtav1", "libvpx-vp9", "prores_ks", "dnxhd", "ffv1"),
     "On the graphics card": (
         "h264_videotoolbox", "hevc_videotoolbox", "prores_videotoolbox", "h264_nvenc", "hevc_nvenc", "av1_nvenc",
-        "h264_qsv", "hevc_qsv", "av1_qsv", "h264_amf", "hevc_amf", "av1_amf", "h264_vaapi", "hevc_vaapi"),
+        "h264_qsv", "hevc_qsv", "av1_qsv", "h264_amf", "hevc_amf", "av1_amf", "h264_mf", "hevc_mf", "h264_vaapi", "hevc_vaapi"),
     "Sound": ("aac", "aac_at", "libopus", "libmp3lame", "flac", "pcm_s16le", "pcm_s24le"),
 }
 SIZE, FPS, FRAMES = (640, 360), 24, 24

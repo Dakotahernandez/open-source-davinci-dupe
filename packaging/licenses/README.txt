@@ -8,3 +8,6 @@ notices/   copyright notices of the libraries inside the PyAV, sounddevice and Q
 
 packaging/collect_licenses.py adds the licence files of the Python packages next to these when the
 app is built.
+
+One gap: there is no notice here for libvmaf (BSD-2-Clause-Patent), because it was not at hand when
+this folder was made. Its licence is at https://github.com/Netflix/vmaf/blob/master/LICENSE
