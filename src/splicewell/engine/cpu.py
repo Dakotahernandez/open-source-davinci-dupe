@@ -124,9 +124,10 @@ def run_effects(img, effects: tuple[FxPlan, ...], ctx: RenderContext) -> np.ndar
     return img
 
 
-def run_grade(img: np.ndarray, nodes: tuple[NodePlan, ...], ctx: RenderContext) -> np.ndarray:
-    """Run the node graph. The last node is the result."""
-    done: dict[str, np.ndarray] = {GRADE_INPUT: img}
+def run_grade(img: np.ndarray, nodes: tuple[NodePlan, ...], ctx: RenderContext, done: dict[str, np.ndarray] | None = None) -> np.ndarray:
+    """Run the node graph. The last node is the result. ``done`` receives every node's picture by id."""
+    done = {} if done is None else done
+    done[GRADE_INPUT] = img
     layers: dict[str, tuple[np.ndarray, np.ndarray | float]] = {}  # each node's picture before its matte, and the matte
     out = img
     for n in nodes:
