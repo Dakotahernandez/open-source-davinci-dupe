@@ -43,7 +43,7 @@ qt_api = "pyside6"
 [tool.ruff]
 line-length = 110
 src = ["src", "tests"]
-include = ["src/**/*.py", "tests/**/*.py", "packaging/**/*.py"]
+include = ["src/**/*.py", "tests/**/*.py", "packaging/**/*.py", "packaging/**/*.spec", "scripts/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
