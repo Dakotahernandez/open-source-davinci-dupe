@@ -10,6 +10,7 @@ from fractions import Fraction
 import numpy as np
 
 from ..model.types import Project, Timeline
+from ..projectio.store import media_exists
 from . import encoders as enc
 from .convert import LAYOUTS
 
@@ -173,7 +174,7 @@ def missing_media(project: Project, tl: Timeline, start: int, end: int, _seen: f
                 m = project.media_item(c.media_id)
                 if m is None:
                     out.append(c.name)
-                elif m.kind != "sequence" and not os.path.exists(m.path):
+                elif not media_exists(m.path):
                     out.append(m.path)
     return list(dict.fromkeys(out))
 

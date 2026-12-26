@@ -17,6 +17,11 @@ def main(argv: list[str] | None = None) -> int:
         logging.basicConfig(level=logging.INFO)
         return run(next(iter(argv[argv.index("--self-test") + 1 :]), ""))
 
+    if argv[1:2] and argv[1] in ("render", "presets", "encoders"):
+        from .cli import main as cli
+
+        return cli(argv[1:])
+
     from .config import Settings
     from .ui import crash
 
