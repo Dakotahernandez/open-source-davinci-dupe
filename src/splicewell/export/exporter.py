@@ -23,8 +23,9 @@ import av
 import numpy as np
 
 from ..audio.mixer import Mixer, frame_to_sample
-from ..engine.cpu import CpuRenderer, Renderer, direct_u8
+from ..engine.cpu import Renderer, direct_u8
 from ..engine.plan import plan_frame
+from ..engine.select import make_renderer
 from ..media.reader import MediaSource
 from ..model.types import Project
 from ..text import fonts
@@ -54,13 +55,14 @@ def export(
     project: Project, timeline_id: str, s: ExportSettings, renderer: Renderer | None = None, mixer: Mixer | None = None,
     progress: Callable[[int, int], None] | None = None, cancelled: Callable[[], bool] | None = None,
     preview: Callable[[np.ndarray, int], None] | None = None, message: Callable[[str], None] | None = None,
-    allow_missing: bool = False,
+    allow_missing: bool = False, adapter: str = "",
 ) -> str:
     """Render and write, and return the path written (a folder for picture sequences).
 
     ``preview`` gets a small uint8 RGBA picture and its timeline frame now and then, from another thread.
     ``message`` gets notes such as a change of encoder. ``cancelled`` is asked before each frame and may
-    block, which is how the queue pauses. Raises ExportError, ExportCancelled or, for an empty timeline, ValueError.
+    block, which is how the queue pauses. ``adapter`` picks the graphics card, as in
+    engine.select. Raises ExportError, ExportCancelled or, for an empty timeline, ValueError.
     """
     job = prepare(project, timeline_id, s, allow_missing)
     check_destination(job)
@@ -70,7 +72,7 @@ def export(
     own = None
     if renderer is None and job.codec is not None:
         own = MediaSource()
-        renderer = make_renderer(own)
+        renderer = make_renderer(own, adapter)
     run = _Run(project, timeline_id, job, renderer, mixer.fork() if mixer else Mixer(), progress, cancelled, preview, say)
     try:
         while True:
@@ -94,15 +96,6 @@ def export(
             if close:
                 close()
             own.close()
-
-
-def make_renderer(source: MediaSource) -> Renderer:
-    """The graphics chip if it works, else the processor."""
-    try:
-        from ..engine.select import make_renderer as pick
-    except ImportError:
-        return CpuRenderer(source)
-    return pick(source)
 
 
 def explain(e: BaseException, path: str) -> str:

@@ -54,6 +54,8 @@ class ExportCenter(QObject):
         self.session, self.services = session, services
         self.queue = RenderQueue(self, audio=services.audio)
         self.state = State.read(services.settings["export.last"])
+        self.queue.adapter = services.settings["playback.gpu_adapter"]
+        services.settings.on_change(lambda k, v: setattr(self.queue, "adapter", v) if k == "playback.gpu_adapter" else None)
         self._jobs: dict[str, Any] = {}
         self._tray: QSystemTrayIcon | None = None
         q = self.queue

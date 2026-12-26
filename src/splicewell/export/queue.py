@@ -95,6 +95,7 @@ class RenderQueue(QObject):
         super().__init__(parent)
         self.items: list[QueueItem] = []
         self.paused = False
+        self.adapter = ""  # graphics card to draw with, see engine.select
         self.on = False  # goes on to the next waiting item
         self._folder = folder or data_dir() / "exports"
         self._audio = audio  # shared decoded sound, optional
@@ -257,7 +258,7 @@ class RenderQueue(QObject):
                 project = it.project = project_from_data(json.loads((self._folder / it.snapshot).read_text("utf-8")))
             mixer = Mixer(self._audio)
             text = exporter.export(
-                project, it.timeline_id, it.settings, mixer=mixer, progress=lambda i, n: self._progress(it, i, n),
+                project, it.timeline_id, it.settings, mixer=mixer, adapter=self.adapter, progress=lambda i, n: self._progress(it, i, n),
                 cancelled=self._cancelled, preview=lambda img, _f: self._picture.emit(it.id, img), message=lambda t: self._said.emit(it.id, t),
             )
             state = "done"
