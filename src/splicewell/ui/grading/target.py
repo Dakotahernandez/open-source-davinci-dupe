@@ -25,7 +25,7 @@ from . import graph
 from .worker import Worker
 
 # The order in which one node's colour effects run, whatever order they were added in.
-ORDER = ("color.transform", "color.exposure", "color.primaries", "color.log_wheels", "color.mixer", "color.curves",
+ORDER = ("color.space_transform", "color.exposure", "color.primaries", "color.log_wheels", "color.mixer", "color.curves",
          "color.hue_curves", "color.lut")
 BASE_WIDTH = 256  # pixels across the small picture that thumbnails and histograms are made from
 

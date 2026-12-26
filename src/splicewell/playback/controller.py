@@ -67,6 +67,7 @@ class Player(QObject):
         self._proxies = False
         self._bypass, self._compare = "", False
         self._plan_view = None
+        self._reference: np.ndarray | None = None
         self._project: Project | None = None
         self._tid = ""
         self._course: Course | None = None
@@ -179,6 +180,17 @@ class Player(QObject):
     def plan_view(self, fn) -> None:
         if fn != self._plan_view:
             self._plan_view = fn
+            self._look_changed()
+
+    @property
+    def reference(self) -> np.ndarray | None:
+        """A picture (uint8 RGBA, any size) for the wipe to show instead of the ungraded one."""
+        return self._reference
+
+    @reference.setter
+    def reference(self, img: np.ndarray | None) -> None:
+        self._reference = img
+        if self._compare:
             self._look_changed()
 
     @property
@@ -523,7 +535,7 @@ class Player(QObject):
                 self._show(pic, job.frame)
 
     def _show(self, pic, frame: int) -> None:
-        self.last_frame, self.last_frame_index, self.before_frame = pic.image, frame, pic.before
+        self.last_frame, self.last_frame_index, self.before_frame = pic.image, frame, pic.before if self._reference is None or not self._compare else self._reference
         self.frame_ready.emit(pic.image, frame)
 
     def _rest(self) -> None:

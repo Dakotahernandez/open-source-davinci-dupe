@@ -40,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "window.page": "",
     "folders": {},  # purpose -> last folder used in a file dialog
     "palette.recent": [],
+    "grade.scopes": {},  # panes, their kinds and brightness on the grade page
 }
 LIMITS = {
     "autosave.seconds": (10, 3600), "autosave.backups": (1, 200), "playback.cache_mb": (128, 65536),

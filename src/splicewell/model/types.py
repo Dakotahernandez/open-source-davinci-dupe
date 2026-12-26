@@ -288,7 +288,7 @@ class Timeline:
 
 @dataclass(frozen=True, slots=True)
 class Still:
-    """A saved look with its reference picture (PNG bytes live in projectio's side folder)."""
+    """A saved look with its reference picture, a small JPEG as a data address (data:image/jpeg;base64,...)."""
 
     id: str
     name: str
