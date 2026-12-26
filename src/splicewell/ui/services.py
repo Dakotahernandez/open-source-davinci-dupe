@@ -39,6 +39,7 @@ class Services:
         self.mixer = Mixer(self.audio, preroll=1.0)  # short, so that play starts at once
         self.renderer: Renderer = CachedRenderer(lambda: make_renderer(self.media), self._cache_bytes() // 4)
         self.player = None  # playback.controller.PlaybackController, after attach
+        self.sound_device = None  # the player's audio.device.AudioOut
         self.source_player = None  # the source viewer's own player
         self.source_focused = False  # playback commands reach the source viewer while this is on
         self.exports = None  # ui.export.service.ExportCenter with the render queue, after attach
@@ -67,10 +68,10 @@ class Services:
             from .export.service import ExportCenter
             from .viewer import commands, handles
             from .viewer.overlays import OverlayManager
+            from .wiring import apply_settings, show_proxies_as_job
 
             self.proxies.bind(session)
-            out = AudioOut(device=self.settings["audio.device"] or None)
-            self.settings.on_change(lambda k, v: out.set_device(v or None) if k == "audio.device" else None)
+            out = self.sound_device = AudioOut()
             self.player = PlaybackController(session, self, device=out)
             self.mixer.pending = lambda: out.pending  # the meters wait for the sound to be heard
             self.overlays = OverlayManager()
@@ -80,6 +81,8 @@ class Services:
 
             sound_commands(session, self)
             self.exports = ExportCenter(session, self)
+            apply_settings(self)
+            show_proxies_as_job(self)
 
     def transport(self):
         """The player that playback commands act on: the source viewer's while it has the keyboard."""

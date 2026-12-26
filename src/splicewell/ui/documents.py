@@ -38,6 +38,14 @@ def when_text(t: datetime, now: datetime | None = None) -> str:
     return f"{t.day} {t:%B %Y}"
 
 
+def _stamp(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
 def poster_path(project_path: str | os.PathLike) -> Path:
     key = hashlib.sha1(os.path.normcase(os.path.abspath(project_path)).encode("utf-8", "replace")).hexdigest()[:16]
     return cache_dir() / "posters" / f"{key}.jpg"
@@ -86,6 +94,7 @@ class Documents(QObject):
         self._io = threading.Lock()  # one writer of the project file at a time
         self._kept: Project | None = None  # the snapshot that is in the recovery folder
         self._autosaving = False
+        self._on_disk: tuple[str, tuple[int, int] | None] = ("", None)  # the project file as we last saw it
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.autosave)
         self._set_timer()
@@ -169,6 +178,7 @@ class Documents(QObject):
     def _show(self, project: Project, path: str, dirty: bool = False) -> None:
         self.recovery.clear()
         self._kept = None
+        self._on_disk = (path, _stamp(path))
         self.session.open_project(project, path, dirty=dirty)
         if path:
             self.add_recent(path)
@@ -225,7 +235,16 @@ class Documents(QObject):
     def save(self, wait: bool = False) -> bool:
         if not self.session.path:
             return self.save_as(wait)
-        return self._write(self.session.path, wait)
+        path = self.session.path
+        now = _stamp(path)
+        if not self._saving and now is not None and self._on_disk[0] == path and now != self._on_disk[1]:
+            a = asking.ask(self.window, f"{Path(path).name} was changed outside this window",
+                           "Another window or person saved it after you opened it. Replacing it keeps their version under "
+                           "File, Earlier versions.",
+                           [("as", "Save as..."), ("replace", "Replace"), ("cancel", "Cancel")])
+            if a != "replace":
+                return a == "as" and self.save_as(wait)
+        return self._write(path, wait)
 
     def save_as(self, wait: bool = False) -> bool:
         path = self._ask_path("Save project as", self.title)
@@ -296,6 +315,7 @@ class Documents(QObject):
 
     def _saved(self, project: Project, path: str) -> None:
         self.session.mark_saved(path, project)
+        self._on_disk = (path, _stamp(path))
         if not self.session.dirty:
             self.recovery.clear()
             self._kept = None

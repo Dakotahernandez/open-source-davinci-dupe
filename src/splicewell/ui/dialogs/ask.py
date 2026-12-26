@@ -12,6 +12,7 @@ def ask(parent: QWidget | None, title: str, text: str, buttons: list[tuple[str, 
     """
     box = QMessageBox(parent)
     box.setWindowTitle(title)
+    box.setStyleSheet("QLabel { min-width: 340px; }")
     box.setText(f"<b>{title}</b>")
     box.setInformativeText(text)
     if detail:
@@ -25,6 +26,8 @@ def ask(parent: QWidget | None, title: str, text: str, buttons: list[tuple[str, 
         if i == 0:
             box.setDefaultButton(b)
             b.setProperty("role", "primary")
+            b.style().unpolish(b)  # the box dressed it before the property was there
+            b.style().polish(b)
         if i == n - 1:
             box.setEscapeButton(b)
     box.exec()

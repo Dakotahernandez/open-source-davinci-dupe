@@ -1,4 +1,5 @@
 import json
+import sys
 from dataclasses import replace
 
 import pytest
@@ -193,3 +194,48 @@ def test_settings_file_is_forgiving(tmp_path):
     assert json.loads(f.read_text())["from.the.future"] == 3
     f.write_text("{oops")
     assert Settings(f)["autosave.seconds"] == 60
+
+
+def test_two_windows_keep_each_others_settings(tmp_path):
+    from splicewell.config import Settings
+
+    a, b = Settings(tmp_path / "s.json"), Settings(tmp_path / "s.json")
+    a.set("autosave.seconds", 90)
+    b.set("playback.cache_mb", 512)
+    c = Settings(tmp_path / "s.json")
+    assert (c["autosave.seconds"], c["playback.cache_mb"]) == (90, 512)
+
+
+def test_a_file_someone_else_saved_is_not_replaced_silently(window, home, monkeypatch):
+    f = store.save(window.session.project, home / "Shared.splicewell")
+    window.documents.open(f, wait=True)
+    rename(window, "mine")
+    theirs = replace(window.session.project, settings={"by": "someone else"})
+    store.save(theirs, f)
+    answers = iter(["cancel", "replace"])
+    monkeypatch.setattr(asking, "ask", lambda *a, **k: next(answers))
+    assert not window.documents.save(wait=True) and store.load(f).settings == {"by": "someone else"}
+    assert window.documents.save(wait=True) and store.load(f).timelines[0].name == "mine"
+    assert store.load(store.list_backups(f)[0][0]).settings == {"by": "someone else"}
+    rename(window, "again")
+    assert window.documents.save(wait=True)  # no question about our own save
+
+
+def test_begin_starts_every_panel(window, qtbot):
+    window.begin()
+    want = {pid for _pg, pid in window._slots}
+    qtbot.waitUntil(lambda: set(window.panels) == want, timeout=15000)
+    assert None not in window.panels.values()
+    used = {}
+    for c in window.services.actions.commands.values():
+        if c.default:
+            used.setdefault(c.default, []).append(c.id)
+    assert {k: v for k, v in used.items() if len(v) > 1} == {}, "two commands have the same shortcut"
+    if sys.platform != "linux":
+        return  # sizes below are measured with one known font
+    for pid in window.page_buttons:
+        window.show_page(pid)
+        need = window.minimumSizeHint()
+        assert need.width() <= 1280 and need.height() <= 720, f"the {pid} page does not fit a small laptop"
+    for name, menu in window.menus.menus.items():
+        assert menu.sizeHint().height() <= 720, f"the {name} menu is too tall, fold a group in menus.py"

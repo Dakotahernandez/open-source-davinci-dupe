@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "playback.gpu_adapter": "",  # "" lets the app choose, "cpu" turns the graphics card off
     "playback.quality": "auto",  # "auto" "full" "half" "quarter"
     "playback.cache_mb": 1024,
-    "playback.hardware_decoding": True,
+    "playback.hardware_decoding": False,
     "timeline.snapping": True,
     "timeline.linked": True,  # picture and sound are selected together
     "timeline.follow": "page",  # "page" "smooth" "off": what the timeline does while playing
@@ -135,9 +135,18 @@ class Settings:
         self.path = path or config_dir() / "settings.json"
         self._values: dict[str, Any] = {}
         self._listeners: list[Callable[[str, Any], None]] = []
+        self._stamp: tuple[int, int] | None = None  # the file as last read or written here
         self._load()
 
+    def _file_stamp(self) -> tuple[int, int] | None:
+        try:
+            st = self.path.stat()
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
     def _load(self) -> None:
+        self._stamp = self._file_stamp()
         try:
             raw = json.loads(self.path.read_text("utf-8"))
             if not isinstance(raw, dict):
@@ -149,6 +158,7 @@ class Settings:
             with contextlib.suppress(OSError):
                 os.replace(self.path, self.path.with_suffix(".damaged.json"))
             return
+        self._values = {}
         for k, v in raw.items():
             if k in DEFAULTS:
                 with contextlib.suppress(TypeError, ValueError):
@@ -164,6 +174,8 @@ class Settings:
         value = _coerce(key, value)
         if value == self[key]:
             return
+        if self._file_stamp() != self._stamp:  # a second window changed something: keep that too
+            self._load()
         if value == DEFAULTS[key]:
             self._values.pop(key, None)
         else:
@@ -185,6 +197,7 @@ class Settings:
     def save(self) -> None:
         try:
             write_atomic(self.path, json.dumps(self._values, indent=1, ensure_ascii=False, sort_keys=True).encode())
+            self._stamp = self._file_stamp()
         except OSError as e:
             log.warning("settings could not be saved: %s", e)
 

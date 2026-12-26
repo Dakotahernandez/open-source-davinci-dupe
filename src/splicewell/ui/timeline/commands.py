@@ -10,6 +10,8 @@ from PySide6.QtWidgets import QInputDialog, QMenu
 
 from ...effects import registry
 from ...model import ops
+from ...model.types import Timeline
+from ..formats import timeline_format
 from ..icons import icon
 from ..theme import TAGS, color
 from .dialogs import MarkerDialog, SpeedDialog, TimelineDialog
@@ -295,7 +297,8 @@ class Commands(QObject):
     def new_timeline(self) -> None:
         names = {t.name for t in self.session.project.timelines}
         n = next(i for i in range(1, 9999) if f"Timeline {i}" not in names)
-        d = TimelineDialog(self.panel, name=f"Timeline {n}", like=self.session.timeline)
+        like = Timeline("", "", **timeline_format(self.session.project))
+        d = TimelineDialog(self.panel, name=f"Timeline {n}", like=like)
         if d.exec():
             self.ctrl.new_timeline(d.result_timeline())
 

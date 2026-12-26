@@ -4,35 +4,22 @@ from __future__ import annotations
 
 from dataclasses import replace
 from fractions import Fraction
-from typing import Any
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
-from ...model.types import Project
-from ..formats import SAMPLE_RATES, parse_size, rate_choices, size_choices, size_key
+from ..formats import (
+    SAMPLE_RATES,
+    parse_size,
+    project_setting,
+    rate_choices,
+    size_choices,
+    size_key,
+    timeline_format,
+)
 from ..services import Services
 from ..session import EditorSession
 from ..widgets import ChoiceField, NumberField
 from .base import Dialog, Form, dim, heading
-
-DEFAULTS: dict[str, Any] = {
-    "timeline.width": 1920, "timeline.height": 1080, "timeline.fps": Fraction(24), "timeline.sample_rate": 48000,
-    "audio.pan_law": 0.0,  # dB in the middle
-}
-
-
-def project_setting(project: Project, key: str) -> Any:
-    """The project's own value, else what its first timeline uses, else the default."""
-    if key in project.settings:
-        return project.settings[key]
-    if key.startswith("timeline.") and project.timelines:
-        return getattr(project.timelines[0], key.split(".")[1])
-    return DEFAULTS.get(key)
-
-
-def timeline_format(project: Project) -> dict[str, Any]:
-    """Arguments for ``new_timeline`` that follow the project's settings."""
-    return {k: project_setting(project, f"timeline.{k}") for k in ("width", "height", "fps", "sample_rate")}
 
 
 class ProjectSettingsDialog(Dialog):
@@ -64,11 +51,32 @@ class ProjectSettingsDialog(Dialog):
                                float(project_setting(p, "audio.pan_law")))
         g.row("Panning", self.pan)
         self.body.addWidget(g)
+        self.body.addSpacing(6)
+        self.body.addWidget(heading("Proxies"))
+        g = Form(130, 300)
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.proxies = QLineEdit(project_setting(p, "proxy.folder"))
+        self.proxies.setPlaceholderText("Beside the project")
+        self.proxies.setClearButtonEnabled(True)
+        choose = QPushButton("Choose...")
+        choose.setAutoDefault(False)
+        choose.clicked.connect(lambda _=False: self._choose_folder())
+        row.addWidget(self.proxies, 1)
+        row.addWidget(choose)
+        g.row("Keep them in", box)
+        self.body.addWidget(g)
         self.body.addStretch(1)
         self.size.edited.connect(lambda *_a: self._show_custom())
         self._show_custom()
         self.button("Cancel", self.reject)
         self.button("Save", self._apply, primary=True)
+
+    def _choose_folder(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Keep proxies in", self.proxies.text())
+        if d:
+            self.proxies.setText(d)
 
     def _show_custom(self) -> None:
         custom = self.size.value() == "custom"
@@ -82,7 +90,8 @@ class ProjectSettingsDialog(Dialog):
     def _apply(self) -> None:
         w, h = int(self.w.value()), int(self.h.value())
         new = {"timeline.width": w + w % 2, "timeline.height": h + h % 2, "timeline.fps": Fraction(self.rate.value()),
-               "timeline.sample_rate": self.sound.value(), "audio.pan_law": self.pan.value()}
+               "timeline.sample_rate": self.sound.value(), "audio.pan_law": self.pan.value(),
+               "proxy.folder": self.proxies.text().strip()}
         old = {k: project_setting(self.session.project, k) for k in new}
         changed = {k: v for k, v in new.items() if v != old[k]}
         if changed:

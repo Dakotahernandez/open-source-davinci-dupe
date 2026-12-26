@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import Any
+
+from ..model.types import Project
 
 SIZES = (
     ((1920, 1080), "HD 1080p"),
@@ -43,3 +46,25 @@ def parse_size(key: str) -> tuple[int, int]:
 def rate_choices() -> list[tuple[str, str]]:
     """For a drop-down: ("24000/1001", "23.976 fps"). ``Fraction(key)`` reads one back."""
     return [(str(r), f"{rate_text(r)} fps") for r in RATES]
+
+
+# What belongs to a project and travels with it, in ``project.settings``.
+PROJECT_DEFAULTS: dict[str, Any] = {
+    "timeline.width": 1920, "timeline.height": 1080, "timeline.fps": Fraction(24), "timeline.sample_rate": 48000,
+    "audio.pan_law": 0.0,  # dB in the middle
+    "proxy.folder": "",  # "" is beside the project file
+}
+
+
+def project_setting(project: Project, key: str) -> Any:
+    """The project's own value, else what its first timeline uses, else the default."""
+    if key in project.settings:
+        return project.settings[key]
+    if key.startswith("timeline.") and project.timelines:
+        return getattr(project.timelines[0], key.split(".")[1])
+    return PROJECT_DEFAULTS.get(key)
+
+
+def timeline_format(project: Project) -> dict[str, Any]:
+    """Arguments for ``new_timeline`` that follow the project's settings."""
+    return {k: project_setting(project, f"timeline.{k}") for k in ("width", "height", "fps", "sample_rate")}

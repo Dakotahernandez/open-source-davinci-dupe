@@ -619,10 +619,9 @@ class LibraryPanel(QWidget):
 
     def empty_timeline(self) -> None:
         from ...model.types import new_timeline
+        from ..formats import timeline_format
 
-        tl = self.session.timeline
-        kw = {k: getattr(tl, k) for k in ("width", "height", "fps", "sample_rate", "drop_frame")} if tl else {}
-        new = new_timeline(edits.timeline_name(self.session.project, "Timeline 1"), **kw)
+        new = new_timeline(edits.timeline_name(self.session.project, "Timeline 1"), **timeline_format(self.session.project))
         self.session.apply("New timeline", lambda p: replace(p, timelines=p.timelines + (new,)))
         self.session.set_timeline(new.id)
 

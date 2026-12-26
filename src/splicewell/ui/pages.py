@@ -48,7 +48,7 @@ class PageSpec:
 
 PAGES = (
     PageSpec("edit", "Edit", (((("library", "effects"), 25), (("source", "viewer"), 50), (("inspector", "subtitles"), 25)), ((("timeline", "keyframes"), 100),)), (55, 45)),
-    PageSpec("grade", "Grade", (((("stills",), 18), (("viewer",), 52), (("nodes",), 30)), ((("grading",), 70), (("scopes", "keyframes"), 30))), (55, 45)),
+    PageSpec("grade", "Grade", (((("stills",), 18), (("viewer",), 52), (("nodes",), 30)), ((("grading", "keyframes"), 68), (("scopes",), 32))), (55, 45)),
     PageSpec("sound", "Sound", (((("library", "effects"), 22), (("viewer",), 40), (("inspector", "loudness"), 38)), ((("timeline",), 60), (("mixer",), 40))), (45, 55)),
     PageSpec("export", "Export", (((("export",), 32), (("viewer",), 42), (("queue",), 26)), ((("timeline",), 100),)), (65, 35)),
 )

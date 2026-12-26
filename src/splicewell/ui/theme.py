@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 
 # Warm near-black surfaces, so graded pictures are judged against something neutral-dark,
@@ -66,6 +67,11 @@ QMenu::item:disabled {{ color: {C['text_faint']}; }}
 QMenu::separator {{ height: 1px; background: {C['line']}; margin: 4px 6px; }}
 QTabBar::tab {{ background: transparent; color: {C['text_dim']}; padding: 6px 12px; border-bottom: 2px solid transparent; }}
 QTabBar::tab:selected {{ color: {C['text']}; border-bottom-color: {C['accent']}; }}
+#cell {{ background: {C['bg']}; }}
+#cell::tab {{ background: transparent; border: none; padding: 5px 14px 6px 14px; margin: 3px 0 0 0; font-weight: 600; border-top-left-radius: {RADIUS}px; border-top-right-radius: {RADIUS}px; }}
+#cell::tab:hover {{ color: {C['text']}; }}
+#cell::tab:selected {{ background: {C['panel']}; color: {C['text']}; }}
+QTabWidget {{ background: {C['bg']}; }}
 QTabWidget::pane {{ border: none; }}
 QScrollArea {{ border: none; }}
 QScrollBar {{ background: {C['panel']}; border: none; }}
@@ -84,6 +90,7 @@ QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['acc
 QStatusBar {{ background: {C['bg']}; color: {C['text_dim']}; }}
 QStatusBar::item {{ border: none; }}
 QStatusBar QLabel {{ padding: 0 4px; }}
+QToolBar {{ background: {C['bg']}; border: none; padding: 0; spacing: 0; }}
 #header {{ background: {C['bg']}; min-height: 32px; }}
 #header > QWidget {{ background: transparent; }}
 QPushButton[role="page"] {{ background: transparent; border: 1px solid transparent; color: {C['text_dim']}; padding: 4px 16px; font-weight: 600; }}
@@ -110,6 +117,7 @@ def _glyphs() -> str:
 
 def install(app) -> None:
     app.setStyle("Fusion")
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # also darkens the title bar on Windows and Mac
     pal = QPalette()
     for role, name in ((QPalette.Window, "panel"), (QPalette.Base, "field"), (QPalette.Text, "text"),
                        (QPalette.WindowText, "text"), (QPalette.Button, "raised"), (QPalette.ButtonText, "text"),

@@ -15,6 +15,10 @@ MENUS = ("File", "Edit", "Clip", "Timeline", "Mark", "View", "Playback", "Grade"
 FIRST = {"File": ("new", "open", "save", "import"), "Edit": ("undo", "clipboard"), "View": ("pages",)}
 LAST = {"Mark": ("trade",), "File": ("project", "close", "quit"), "Edit": ("find", "settings"), "View": ("layout",),
         "Help": ("diagnostics", "about")}
+# Groups shown as a submenu, so that no menu is taller than a small laptop screen.
+FOLDED = {("Timeline", "tools"): "Tools", ("Timeline", "tracks"): "Tracks", ("Clip", "nudge"): "Nudge and swap",
+          ("Clip", "keys"): "Keyframes", ("Clip", "attributes"): "Attributes",
+          ("View", "timeline follow"): "Timeline while playing"}
 ROLES = {"file.quit": QAction.QuitRole, "edit.settings": QAction.PreferencesRole, "help.about": QAction.AboutRole}
 
 
@@ -60,9 +64,17 @@ class MenuBuilder(QObject):
     def _fill(self, menu: QMenu, name: str, by_menu: dict[str, list[Command]]) -> None:
         cmds = by_menu.get(name, [])
         subs = [k for k in by_menu if k.startswith(name + "/")]
+        was_folded = False
         for i, g in enumerate(_order(name, list(dict.fromkeys(c.group for c in cmds)))):
-            if i:
+            folded = FOLDED.get((name, g))
+            if i and not (folded and was_folded):
                 menu.addSeparator()
+            was_folded = bool(folded)
+            if folded:
+                sub = menu.addMenu(folded)
+                sub.addActions([c.action for c in cmds if c.group == g])
+                sub.aboutToShow.connect(self.registry.refresh)
+                continue
             for c in cmds:
                 if c.group != g:
                     continue

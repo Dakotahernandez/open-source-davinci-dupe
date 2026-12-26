@@ -71,7 +71,7 @@ class ActionRegistry(QObject):
         cmd = Command(id, label, menu, group, normal(shortcut), a, enabled, visible, checked)
         self.commands[id] = cmd
         self._bind(cmd)
-        self._refresh_one(cmd)
+        self._refresh_one(cmd, quiet=True)  # the panel may be half made; the window asks again soon
         self.changed.emit()
         return a
 
@@ -89,7 +89,7 @@ class ActionRegistry(QObject):
         for c in list(self.commands.values()):
             self._refresh_one(c)
 
-    def _refresh_one(self, c: Command) -> None:
+    def _refresh_one(self, c: Command, quiet: bool = False) -> None:
         try:
             if c.enabled is not None:
                 c.action.setEnabled(bool(c.enabled()))
@@ -98,7 +98,8 @@ class ActionRegistry(QObject):
             if c.checked is not None:
                 c.action.setChecked(bool(c.checked()))
         except Exception:
-            log.exception("state of command %s", c.id)
+            if not quiet:
+                log.exception("state of command %s", c.id)
 
     # ---- shortcuts
     def shortcut(self, id: str) -> str:

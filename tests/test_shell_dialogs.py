@@ -115,7 +115,8 @@ def test_archive_dialog_runs_in_the_background(window, qtbot, clips, tmp_path):
 
 def test_new_project_form_and_project_settings(window, qtbot):
     from splicewell.ui.dialogs.new_project import NewProjectForm
-    from splicewell.ui.dialogs.project_settings import ProjectSettingsDialog, timeline_format
+    from splicewell.ui.dialogs.project_settings import ProjectSettingsDialog
+    from splicewell.ui.formats import timeline_format
 
     f = NewProjectForm()
     qtbot.addWidget(f)
@@ -198,3 +199,17 @@ def test_dates_read_like_people_write():
     assert when_text(datetime(2026, 5, 5, 9, 5), now) == "Today at 09:05"
     assert when_text(datetime(2026, 5, 4, 23, 0), now) == "Yesterday at 23:00"
     assert when_text(datetime(2026, 3, 3), now) == "3 March 2026"
+
+
+def test_settings_reach_the_parts_that_use_them(window):
+    s = window.settings
+    s.set("playback.quality", "half")
+    assert window.services.player.quality == "half"
+    window.services.player.quality = "quarter"
+    assert s["playback.quality"] == "quarter"
+    s.set("playback.cache_mb", 256)
+    assert window.services.media._limit == 256 << 20
+    s.set("audio.device", "Somewhere")
+    assert window.services.sound_device.device == "Somewhere"
+    s.reset("audio.")
+    assert window.services.sound_device.device is None

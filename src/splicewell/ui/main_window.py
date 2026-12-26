@@ -13,6 +13,7 @@ from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -29,6 +31,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, PROJECT_SUFFIX
 from . import interchange
 from .documents import Documents
+from .icons import icon
 from .jobs_view import JobsButton
 from .menus import MenuBuilder
 from .notices import Notices
@@ -71,6 +74,8 @@ class MainWindow(QMainWindow):
         self.documents = self.services.documents = Documents(self.session, self.services, self)
         self.services.actions.overrides = self.settings["keys"]
 
+        self._refresh = QTimer(self, singleShot=True, interval=40)
+        self._refresh.timeout.connect(self.services.actions.refresh)
         self._build_header()
         self.stack = QStackedWidget()
         for page in PAGES:
@@ -87,8 +92,6 @@ class MainWindow(QMainWindow):
         self._default_layout = {pid: self._layout_of(pid) for pid in self._pages}
         self._commands()
 
-        self._refresh = QTimer(self, singleShot=True, interval=40)
-        self._refresh.timeout.connect(self.services.actions.refresh)
         s = self.session
         for sig in (s.selection_changed, s.media_selection_changed, s.project_changed, s.timeline_changed,
                     s.playhead_changed, s.project_opened, s.node_changed, s.tool_changed, s.dirty_changed):
@@ -121,20 +124,25 @@ class MainWindow(QMainWindow):
         self.menus = MenuBuilder(self.menu_bar, self.services.actions, self)
         header = QWidget()
         header.setObjectName("header")
-        lay = QHBoxLayout(header)
-        lay.setContentsMargins(4, 0, 8, 0)
-        lay.setSpacing(2)
+        lay = QGridLayout(header)  # equal sides keep the pages in the middle whatever the menus need
+        lay.setContentsMargins(4, 0, 6, 0)
+        lay.setColumnStretch(0, 1)
+        lay.setColumnStretch(2, 1)
         if native:
             self.setMenuBar(self.menu_bar)
         else:
-            lay.addWidget(self.menu_bar)
-        lay.addStretch(1)
+            lay.addWidget(self.menu_bar, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         self._page_bar = QWidget()
         self._page_box = QHBoxLayout(self._page_bar)
         self._page_box.setContentsMargins(0, 0, 0, 0)
         self._page_box.setSpacing(2)
-        lay.addWidget(self._page_bar)
-        lay.addStretch(1)
+        lay.addWidget(self._page_bar, 0, 1)
+        self.find_button = QToolButton()
+        self.find_button.setIcon(icon("search"))
+        self.find_button.setAccessibleName("Search commands")
+        self.find_button.setFocusPolicy(Qt.NoFocus)
+        self.find_button.clicked.connect(lambda: self.palette.open())
+        lay.addWidget(self.find_button, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
         self._group = QButtonGroup(self)
         self.page_buttons: dict[str, QPushButton] = {}
         self._pages: dict[str, QWidget] = {}
@@ -185,6 +193,7 @@ class MainWindow(QMainWindow):
                 tabs = QTabWidget()
                 tabs.setDocumentMode(True)
                 tabs.tabBar().setDrawBase(False)
+                tabs.tabBar().setObjectName("cell")  # looks unlike the tabs inside panels
                 tabs.tabBar().setVisible(len(ids) > 1)
                 for pid in ids:
                     holder = QWidget()
@@ -225,6 +234,7 @@ class MainWindow(QMainWindow):
         a.add("edit.undo", "Undo", s.undo, "Ctrl+Z", "Edit", "undo", enabled=self._undo_state)
         a.add("edit.redo", "Redo", s.redo, "Ctrl+Shift+Z", "Edit", "undo", enabled=self._redo_state)
         a.add("edit.search_commands", "Search commands...", self.palette.open, "Ctrl+K", "Edit", "find")
+        self.find_button.setToolTip("Search commands (Ctrl+K)" if sys.platform != "darwin" else "Search commands (\u2318K)")
         a.add("edit.settings", "Settings...", self.show_settings, "Ctrl+,", "Edit", "settings")
         for i, pid in enumerate(self._pages, 1):
             title = next(p.title for p in PAGES if p.id == pid)
@@ -288,6 +298,7 @@ class MainWindow(QMainWindow):
         for c in self.services.actions.commands.values():
             if c.action not in have:
                 self.addAction(c.action)
+        self._refresh_soon()
 
     def _refresh_soon(self, *_a) -> None:
         if not self._refresh.isActive():
@@ -310,7 +321,6 @@ class MainWindow(QMainWindow):
 
     # ---- state shown in the frame
     def _title(self) -> None:
-        self.setWindowTitle(f"{self.documents.title}[*] - {APP_NAME}")
         self.setWindowFilePath(self.session.path)
         self.setWindowTitle(f"{self.documents.title}[*] - {APP_NAME}")
         self.setWindowModified(self.session.dirty)
@@ -384,6 +394,10 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self._pages[page_id])
         self._page_bar.show()
         self.info.show()
+        ov = self.services.overlays
+        if ov is not None:  # no handles over the picture where nothing is placed or graded
+            ov.enabled = page_id in ("edit", "grade")
+            ov.update()
         self.page_buttons[page_id].setChecked(True)
         self._refresh_soon()
 
@@ -450,6 +464,20 @@ class MainWindow(QMainWindow):
             self.documents.open(path)
             if any(x.path != path for x in lost):
                 self.services.notify("There is unsaved work from an earlier session.", "warn", "Show it", self.show_welcome)
+        QTimer.singleShot(300, self._warm)
+
+    def _warm(self) -> None:
+        """Start the panels of the other pages one by one while nothing else goes on, so that their commands
+        are in the menus and the first visit to a page is quick."""
+        if self._closing:
+            return
+        for (_page, pid), (layout, _tabs) in self._slots.items():
+            if pid not in self.panels:
+                w = self.panel(pid)
+                if w is not None:
+                    layout.addWidget(w)
+                QTimer.singleShot(30, self._warm)
+                return
 
     # ---- files dropped on the window
     def dragEnterEvent(self, e) -> None:

@@ -131,7 +131,10 @@ class ProxyService(QObject):
         self._session = session
 
     def folder(self) -> Path:
-        """Beside the saved project, or in the cache until it is saved."""
+        """The folder set in the project, else beside the saved project, or in the cache until it is saved."""
+        own = self._session.project.settings.get("proxy.folder", "") if self._session else ""
+        if own:
+            return Path(own)
         path = self._session.path if self._session else ""
         return Path(path).with_name(f"{Path(path).stem} proxies") if path else cache_dir("proxies")
 

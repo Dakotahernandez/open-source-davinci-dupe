@@ -55,6 +55,13 @@ ui/          session.py (the shared state), pages.py (layout), one folder for ea
   that stops nobody. `session.status.emit(text)` is for passing remarks.
 * `services.settings["key"]`, `.set(key, value)` and `.on_change(fn)` hold what belongs to the person, with
   defaults in `config.py`. What belongs to a project goes in `project.settings`.
+* `ui/wiring.py` is where a setting reaches the part that obeys it, at start and when it changes.
+* `ui/formats.py` has the picture sizes and rates on offer, and `timeline_format(project)` for a new
+  timeline that follows the project's settings (`project_setting(project, key)` reads one).
+* `ui/dialogs/base.py` has `Dialog` and `Form`, and `ui/dialogs/ask.py` has `ask` and `tell`, so that
+  every dialog looks the same.
+* `projectio/files.py` knows every file a project uses. An effect parameter of kind "file" is found by
+  itself, so collecting and relinking include it.
 * `services.documents` opens, saves, autosaves and recovers. Its `recent_changed` and `opened` tell you when.
 * Folders come from `config.py` (`data_dir`, `cache_dir`). `SPLICEWELL_HOME` moves them all, as tests do.
 

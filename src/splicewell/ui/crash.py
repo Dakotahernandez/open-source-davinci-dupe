@@ -87,10 +87,7 @@ def diagnostics(services=None) -> str:
              f"Python {platform.python_version()}, Qt {PySide6.__version__}, PyAV {av.__version__}, NumPy {numpy.__version__}",
              "FFmpeg: " + ", ".join(f"{k} {'.'.join(map(str, v))}" for k, v in sorted(av.library_versions.items()))]
     if services is not None:
-        lines.append(f"Renderer: {type(services.renderer).__name__}")
-        name = getattr(services.renderer, "adapter_name", "")
-        if name:
-            lines.append(f"Graphics: {name}")
+        lines.append(f"Drawing with: {getattr(services.renderer, 'name', '') or type(services.renderer).__name__}")
     for s in QGuiApplication.screens():
         g = s.geometry()
         lines.append(f"Screen: {g.width()} x {g.height()} at {s.devicePixelRatio():g}x")

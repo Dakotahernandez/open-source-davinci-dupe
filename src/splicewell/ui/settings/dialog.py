@@ -184,15 +184,15 @@ class SettingsDialog(Dialog):
         self._bind(form, "playback.cache_mb", "Memory for pictures", self._number("playback.cache_mb", "MB", 64),
                    "More memory keeps more decoded pictures at hand.")
         self._bind(form, "playback.hardware_decoding", "Hardware decoding", BoolField(),
-                   "Lets the graphics card decode video where it can.")
+                   "Lets the graphics card decode video where it can. Try it with 4K and H.265 files. Counts for files opened from now on.")
         return w
 
     def _adapters(self) -> list[tuple[str, str]]:
         out = [("", "Choose automatically")]
         try:
-            from ...engine.gpu.device import list_adapters
+            from ...engine.select import list_adapters
 
-            out += [(a["id"], f"{a['name']} ({a['backend']})") for a in list_adapters()]
+            out += [(a["id"], f"{a['name']} ({a['backend']})") for a in list_adapters() if not a["software"]]
         except Exception:
             log.info("no list of graphics cards", exc_info=True)
         return out + [("cpu", "None, draw on the processor")]

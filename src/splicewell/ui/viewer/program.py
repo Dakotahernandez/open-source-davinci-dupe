@@ -113,6 +113,7 @@ class ProgramViewer(QWidget):
         self.view.view_resized.connect(lambda _w, _h: self._sizes())
         self.view.clicked.connect(self._click)
         ov.mode_changed.connect(self._mode)
+        ov.changed.connect(self._tools)
         session.project_changed.connect(lambda _o, _n: self._timeline())
         session.timeline_changed.connect(lambda _t: self._timeline())
         session.playhead_changed.connect(lambda _f: ov.update() if not p.playing else None)
@@ -259,6 +260,12 @@ class ProgramViewer(QWidget):
             act.setChecked(p.quality == key)
         m.addSeparator()
         m.addAction(self.services.actions["playback.proxies"])
+
+    def _tools(self) -> None:
+        """The window turns handles off on pages where nothing is placed."""
+        for b in self.mode_buttons.values():
+            if b.isHidden() == self.services.overlays.enabled:
+                b.setVisible(self.services.overlays.enabled)
 
     def _mode(self, mode: str) -> None:
         for k, b in self.mode_buttons.items():
