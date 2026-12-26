@@ -52,9 +52,9 @@ def _qt() -> object:
     """Titles need Qt's fonts, which need an application object but no display."""
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
 
-    return QGuiApplication.instance() or QGuiApplication(["splicewell"])
+    return QApplication.instance() or QApplication(["splicewell"])
 
 
 def _settings(a: argparse.Namespace, tl):
