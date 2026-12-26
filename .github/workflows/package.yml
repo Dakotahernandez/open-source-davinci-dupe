@@ -9,6 +9,7 @@ on:
     branches: ["**"]
     paths:
       - "packaging/**"
+      - "scripts/run.*"
       - ".github/workflows/package.yml"
       - "src/splicewell/selftest.py"
       - "pyproject.toml"
@@ -24,6 +25,28 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  quick-start:
+    name: Quick start script, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File scripts\run.ps1 --self-test
+      - name: Mac
+        if: runner.os == 'macOS'
+        run: scripts/run.sh --self-test
+
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

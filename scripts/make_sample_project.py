@@ -211,12 +211,13 @@ def write_clip(folder, name):
     grain = np.random.default_rng(0).normal(0, 0.006, (H + 64, W + 64, 1)).astype(np.float32)
     with av.open(str(path), "w", options={"movflags": "+faststart"}) as c:
         v = c.add_stream("libx264", rate=FPS, options={"crf": "17", "preset": "veryfast"})
-        v.width, v.height, v.pix_fmt, v.codec_context.gop_size = W, H, "yuv420p", FPS
+        v.width, v.height, v.pix_fmt = W, H, "yuv420p"
+        v.codec_context.gop_size = FPS
         v.codec_context.color_primaries = v.codec_context.color_trc = v.codec_context.colorspace = 1
         v.codec_context.color_range = 1
         a = c.add_stream("aac", rate=RATE)
         a.layout = "stereo"
-        a.bit_rate = 192_000
+        a.codec_context.bit_rate = 192_000
         for i in range(SECONDS * FPS):
             dx, dy = i * 37 % 64, i * 23 % 64
             img = CLIPS[name](i / FPS) + grain[dy : dy + H, dx : dx + W]  # a little grain hides banding
