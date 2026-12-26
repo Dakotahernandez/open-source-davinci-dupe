@@ -32,6 +32,9 @@ class Services:
         self.mixer = Mixer(self.audio)
         self.renderer: Renderer = CpuRenderer(self.media)
         self.player = None  # playback.controller.PlaybackController, after attach
+        self.source_player = None  # the source viewer's own player
+        self.source_focused = False  # playback commands reach the source viewer while this is on
+        self.overlays = None  # viewer.overlays.OverlayManager, after attach
 
     def attach(self, session) -> None:
         """Make the parts that follow the session. The main window calls this once, before any panel."""
@@ -39,7 +42,17 @@ class Services:
         from ..playback.controller import PlaybackController
 
         if self.player is None:
+            from .viewer import commands, handles
+            from .viewer.overlays import OverlayManager
+
             self.player = PlaybackController(session, self, device=AudioOut())
+            self.overlays = OverlayManager()
+            handles.install(session, self.overlays)
+            commands.install(session, self)
+
+    def transport(self):
+        """The player that playback commands act on: the source viewer's while it has the keyboard."""
+        return self.source_player if self.source_focused and self.source_player is not None else self.player
 
     def notify(self, text: str, level: str = "warn", action: str = "", do: Callable[[], object] | None = None) -> None:
         """Tell the person something without stopping them. ``level`` is "info", "warn" or "error".

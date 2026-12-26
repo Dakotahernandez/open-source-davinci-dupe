@@ -477,7 +477,7 @@ class Player(QObject):
         self._asked_order = (self._asked_order + [frame])[-8:]
         wants = [(frame, size)]
         draft = self._draft_size()
-        if draft and self.store.cost > 0.06:
+        if draft and (self.store.cost > 0.06 or not self.store.cost):
             wants.insert(0, (frame, draft))
         self.store.want(wants, center=frame)
 
