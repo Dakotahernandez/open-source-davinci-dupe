@@ -385,7 +385,7 @@ def test_drop_media_on_a_track_above_and_insert(d):
     mime.setData(MEDIA_MIME, json.dumps(["m0"]).encode())
     _drop(d, mime, d.at(145))
     assert d.spans()[-1] == (144, 384) == d.spans("audio")[-1], "it snaps to the last clip"
-    _drop(d, mime, QPointF(d.v.fx(50), RULER + 4) if d.v.top() - d.v.y > 8 else QPointF(d.v.fx(50), RULER + d.v.top() - d.v.y - 8))
+    _drop(d, mime, QPointF(d.v.fx(49), RULER + 4) if d.v.top() - d.v.y > 8 else QPointF(d.v.fx(49), RULER + d.v.top() - d.v.y - 8))
     assert len(d.tl.video_tracks()) == 3 and d.spans(i=2)[0][0] == 48
     n = len(d.clips())
     _drop(d, mime, d.at(48), CTRL)
