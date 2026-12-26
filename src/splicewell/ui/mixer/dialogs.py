@@ -184,7 +184,7 @@ class VoiceRecorder(Dialog):
         self.text.setStyleSheet("font-size: 18px; font-weight: 600;")
         self.body.addWidget(self.text)
         self.again = self.button("Look for microphones", self._look, left=True)
-        self.button("Close", self.close)
+        self.button("Close", self.reject)
         self.go = self.button("Record", self.toggle, primary=True)
         self._timer = QTimer(self, interval=40)
         self._timer.timeout.connect(self._tick)
@@ -360,11 +360,9 @@ class VoiceRecorder(Dialog):
         self.session.set_playhead(at)
         self.text.setText(f"Kept as {path.stem}")
 
-    def closeEvent(self, e) -> None:
+    def reject(self) -> None:
+        """Escape, Close and the window's own button all end here."""
         if self.state != "idle":
             self.stop()
-        super().closeEvent(e)
-
-    def reject(self) -> None:  # Escape
-        self.close()
+        super().reject()
 

@@ -308,3 +308,13 @@ def test_the_effects_browser_puts_sound_things_on_sound_tracks(desk, qtbot):
     assert apply_effect(s, "audio.noise", frame=100, track_id=track(s, 1).id)
     c = track(s, 1).clips[-1]
     assert (c.start, c.generator.type) == (100, "audio.noise")
+
+
+def test_recorder_closes_by_button_and_escape(desk, qtbot):
+    s, v = desk
+    for close in (lambda d: d.close(), lambda d: qtbot.keyClick(d, Qt.Key_Escape)):
+        d = VoiceRecorder(s, v)
+        qtbot.addWidget(d)
+        d.show()
+        close(d)
+        assert not d.isVisible()
