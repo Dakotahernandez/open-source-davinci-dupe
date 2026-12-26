@@ -434,3 +434,118 @@ def test_files_from_the_desktop_are_accepted(d):
     d.w.canvas.files_dropped.connect(lambda p, w: got.append((p, w["frame"])))
     _drop(d, mime, d.at(145))
     assert got == [(["/tmp/x.mp4"], 144)]
+
+
+def _key(d, key, mods=NONE):
+    from PySide6.QtTest import QTest
+
+    QApplication.processEvents()  # commands are switched on and off after each change
+    QTest.keyClick(d.c, key, mods)
+
+
+def test_real_keys_reach_the_commands(d):
+    K = Qt.Key
+    d.w.activateWindow()
+    d.c.setFocus()
+    QApplication.processEvents()
+    d.s.set_playhead(20)
+    _key(d, K.Key_B, CTRL)
+    assert (20, 48) in d.spans()
+    _key(d, K.Key_Down)
+    assert d.s.playhead == 48
+    _key(d, K.Key_T)
+    assert d.s.tool == "trim"
+    _key(d, K.Key_A)
+    assert d.s.tool == "select"
+    _key(d, K.Key_A, CTRL)
+    assert len(d.s.selection) == 8
+    _key(d, K.Key_Escape)
+    d.click(d.at(110))
+    _key(d, K.Key_Period)
+    assert d.spans()[-1] == (97, 145)
+    _key(d, K.Key_Backspace)
+    assert len(d.clips()) == 3
+    d.click(d.at(30))
+    _key(d, K.Key_Delete)
+    assert d.spans() == [(0, 20), (20, 68)]
+    _key(d, K.Key_I)
+    _key(d, K.Key_M)
+    assert d.tl.in_point == 20 and d.tl.markers[0].frame == 20
+    _key(d, K.Key_X, ALT)
+    assert d.tl.in_point is None
+    _key(d, K.Key_N)
+    assert not d.s.snapping and not d.sv.actions["timeline.snap"].isChecked()
+
+
+def test_every_command_runs_on_an_empty_and_a_full_timeline(d, monkeypatch):
+    """No command raises, whatever is selected. Commands that open a dialog are tested below."""
+    skip = {"edit.paste_attributes", "clip.speed", "clip.compound", "clip.rename", "timeline.new", "timeline.settings"}
+    ids = [i for i in d.sv.actions.commands if i not in skip]
+    monkeypatch.setattr(d.w.commands, "edit_marker", lambda m: None)
+    full = d.s.project
+    for p in (full, new_project()):
+        for select in (False, True):
+            for i in ids:
+                d.s.open_project(p)
+                d.s.set_playhead(20)
+                if select:
+                    d.w.ctrl.select_all()
+                d.do(i)
+    d.w.grab()
+
+
+def test_dialogs(qtbot):
+    from splicewell.ui.timeline import dialogs as D
+
+    p = project()
+    tl = p.timelines[0]
+    n = D.TimelineDialog(None, name="Second", like=tl)
+    qtbot.addWidget(n)
+    n._pick(next(i for i, s in enumerate(D.SIZES) if s[1:] == (1080, 1920)))
+    n.rate.setCurrentIndex(3)
+    n.drop.setChecked(True)
+    n.start.setText("01:00:00;00")
+    n.accept()
+    out = n.result_timeline()
+    assert (out.width, out.height, out.fps, out.drop_frame) == (1080, 1920, Fraction(30000, 1001), True)
+    n = D.TimelineDialog(None, tl)
+    qtbot.addWidget(n)
+    assert not n.rate.isEnabled(), "clips sit on whole frames, so the rate is fixed"
+    n.start.setText("nonsense")
+    n.accept()
+    assert n.result() == 0 and not n.problem.isHidden()
+
+    s = D.SpeedDialog(tl.video_tracks()[0].clips[0], tl.fps)
+    qtbot.addWidget(s)
+    s.percent.setValue(200)
+    assert s.length.text() == "00:00:01:00" and s.speed() == 2.0
+    s.length.setText("00:00:04:00")
+    s._from_length()
+    s.reverse.setChecked(True)
+    assert s.speed() == -0.5
+
+    tall = item("tall", fps=Fraction(30), size=(1080, 1920))
+    assert D.match_fields(tall, tl) == {"width": 1080, "height": 1920, "fps": Fraction(30), "drop_frame": False}
+    assert D.match_fields(item("same"), tl) is None
+
+
+def test_speed_and_compound(d):
+    d.click(d.at(20))
+    d.w.ctrl.set_speed([d.clips()[0].id], 2.0, True)
+    assert d.spans() == [(0, 24), (24, 72), (72, 120)] == d.spans("audio")
+    d.w.ctrl.make_compound("Opening")
+    c = d.clips()[0]
+    assert c.kind == "compound" and len(d.s.project.timelines) == 2
+    d.mouse("double", d.at(10))
+    assert d.s.timeline_id == c.timeline_id and d.spans() == [(0, 24)]
+    assert d.w.picker.count() == 2
+
+
+def test_first_clip_can_set_the_timeline(qtbot):
+    d = Driver(qtbot, replace(new_project(), media=(item("m0", fps=Fraction(30), size=(1080, 1920)),)))
+    from splicewell.ui.timeline.dialogs import match_fields
+
+    d.w.ctrl.match_first = lambda items: match_fields(items[0], d.tl)
+    d.w.ctrl.insert_media(["m0"])
+    assert (d.tl.width, d.tl.height, d.tl.fps) == (1080, 1920, 30) and d.spans() == [(0, 300)]
+    assert d.undo_depth() == 1

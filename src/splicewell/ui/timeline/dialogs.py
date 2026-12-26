@@ -79,6 +79,7 @@ class TimelineDialog(QDialog):
         self.width_, self.height_ = QSpinBox(), QSpinBox()
         for box, v in ((self.width_, src.width), (self.height_, src.height)):
             box.setRange(16, 16384)
+            box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
             box.setSingleStep(2)
             box.setValue(v)
             box.valueChanged.connect(self._sync_preset)
@@ -86,6 +87,7 @@ class TimelineDialog(QDialog):
         swap.setToolTip("Swap width and height")
         swap.clicked.connect(self._turn)
         row = QHBoxLayout()
+        row.setSpacing(8)
         row.addWidget(self.width_, 1)
         row.addWidget(QLabel("x"))
         row.addWidget(self.height_, 1)
@@ -120,8 +122,11 @@ class TimelineDialog(QDialog):
         if tl is None:
             self.v, self.a = QSpinBox(), QSpinBox()
             row = QHBoxLayout()
+            row.setSpacing(8)
             for box, text, n in ((self.v, "picture", 2), (self.a, "sound", 2)):
                 box.setRange(1, 24)
+                box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+                box.setFixedWidth(48)
                 box.setValue(n)
                 row.addWidget(box)
                 row.addWidget(QLabel(text))
@@ -195,6 +200,7 @@ class SpeedDialog(QDialog):
         self.percent = QDoubleSpinBox()
         self.percent.setRange(1, 10000)
         self.percent.setDecimals(2)
+        self.percent.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.percent.setSuffix(" %")
         self.percent.setValue(abs(speed or 1.0) * 100)
         self.length = QLineEdit(format_tc(clip.duration, fps))

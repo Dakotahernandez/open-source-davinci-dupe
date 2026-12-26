@@ -143,7 +143,7 @@ class TimelinePanel(QWidget):
         lay.addWidget(self.zoom)
         lay.addWidget(self._button("view.zoom_in"))
         self._retip()
-        self.services.actions.changed.connect(self._retip)
+        self.services.actions.keys_changed.connect(self._retip)
         return bar
 
     def _zoomed(self, v: int) -> None:
