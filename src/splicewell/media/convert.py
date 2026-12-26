@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 
 import av
 import numpy as np
@@ -84,6 +85,13 @@ def guess_matrix(tag: int, w: int, h: int, codec: str = "") -> int:
     return BT709 if h >= 720 or w >= 1280 else BT470BG
 
 
+@lru_cache(maxsize=1)
+def linear_to_srgb() -> np.ndarray:
+    x = np.arange(65536) / 65535
+    y = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - 0.055)
+    return np.round(y * 65535).astype(np.uint16)
+
+
 class Converter:
     """Keeps the scaler's tables between frames. One for each reader, used by one thread at a time."""
 
@@ -116,6 +124,9 @@ class Converter:
                 self._hdr = HdrLut(frame.color_primaries, frame.color_trc)
             out = self._hdr(out)
         a = _view(out, np.uint16 if deep else np.uint8)
+        if frame.color_trc == 8 and deep:  # OpenEXR and other linear light
+            a = linear_to_srgb()[a[..., :3]], a[..., 3:]
+            a = np.concatenate(a, -1)
         if deep and not rgb and not hdr:
             # libswscale's 16-bit white is 255 * 256. Stretch it to 65535.
             bits = max(c.bits for c in fmt.components) if full else 8

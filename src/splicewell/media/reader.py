@@ -10,6 +10,7 @@ the reader knows which picture is on screen at ``t`` and checks that it returned
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time as clock
 from bisect import bisect_right, insort
@@ -68,7 +69,8 @@ class VideoReader:
                 other.discard = type(other.discard).all
         self.ctx = alpha_decoder(s) or s.codec_context
         self.ctx.thread_type = "AUTO"
-        self.ctx.thread_count = threads
+        # More threads than this gain little and each holds a picture.
+        self.ctx.thread_count = threads or min(8, os.cpu_count() or 1)
         self.tb = Fraction(s.time_base)
         self.start = start_of(s)
         self._start_pts = s.start_time or 0
@@ -342,9 +344,7 @@ class StillReader:
 
 
 def load_still(path: str):
-    # OpenEXR holds linear light. Everything else ignores the option.
-    exr = path.lower().endswith(".exr")
-    with av.open(path, options={"apply_trc": "iec61966_2_1"} if exr else {}) as c:
+    with av.open(path) as c:
         s = c.streams.video[0]
         s.codec_context.thread_type = "SLICE"
         frame = next(iter(c.decode(s)), None)
@@ -408,7 +408,7 @@ class _Shelf:
 class MediaSource:
     """Implements engine.cpu.FrameSource. Safe to call from any thread."""
 
-    def __init__(self, cache_bytes: int = 512 * 1024 * 1024, max_open: int = 24, hwaccel: str = ""):
+    def __init__(self, cache_bytes: int = 512 * 1024 * 1024, max_open: int = 16, hwaccel: str = ""):
         self._cond = threading.Condition()
         self._idle: dict[str, list] = {}
         self._open = 0
