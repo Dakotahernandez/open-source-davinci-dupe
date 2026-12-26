@@ -9,11 +9,11 @@ VENV="$HERE/.venv"
 
 if [ ! -x "$VENV/bin/python" ]; then
   PY=""
-  for p in python3.13 python3.12 python3.14 python3.11 python3; do
-    if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then PY=$p; break; fi
+  for p in python3.13 python3.12 python3.14 python3; do
+    if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then PY=$p; break; fi
   done
   if [ -z "$PY" ]; then
-    echo "Splicewell needs Python 3.11 or newer. Get it from https://www.python.org/downloads/ and run this again." >&2
+    echo "Splicewell needs Python 3.12 or newer. Get it from https://www.python.org/downloads/ and run this again." >&2
     exit 1
   fi
   echo "Setting up with $($PY --version). This happens once."

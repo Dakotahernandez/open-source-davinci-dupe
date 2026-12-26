@@ -12,11 +12,11 @@ if (-not (Test-Path $python)) {
         $cmd = $try[0]
         $extra = @($try | Select-Object -Skip 1)
         if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { continue }
-        & $cmd @extra -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>$null
+        & $cmd @extra -c "import sys; sys.exit(sys.version_info < (3, 12))" 2>$null
         if ($LASTEXITCODE -eq 0) { $found = $try; break }
     }
     if (-not $found) {
-        Write-Host "Splicewell needs Python 3.11 or newer. Get it from https://www.python.org/downloads/ and run this again."
+        Write-Host "Splicewell needs Python 3.12 or newer. Get it from https://www.python.org/downloads/ and run this again."
         exit 1
     }
     Write-Host "Setting up. This happens once."

@@ -287,7 +287,14 @@ def test_missing_files_show_and_come_back(panel, app, clips, qtbot, tmp_path):
     session.add_media([probe(p)])
     m = session.project.media[0]
     qtbot.waitUntil(lambda: panel.watch._stamps.get(m.path) is not None, timeout=3000)
-    os.rename(p, tmp_path / "y")
+    for _ in range(100):
+        try:
+            os.rename(p, tmp_path / "y")
+            break
+        except PermissionError:  # Windows does not rename a file that a thumbnail is being read from
+            qtbot.wait(100)
+    else:
+        pytest.skip("the file stays open here, so it cannot go missing")
     panel.watch.look()
     qtbot.waitUntil(lambda: panel.model.rows[-1].missing, timeout=3000)
     panel.set_filter(missing=True)

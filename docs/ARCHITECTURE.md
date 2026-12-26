@@ -1,6 +1,6 @@
 # How Splicewell fits together
 
-Splicewell is Python 3.11+ with PySide6 for the window, PyAV (FFmpeg) for media, NumPy for the
+Splicewell is Python 3.12+ with PySide6 for the window, PyAV (FFmpeg) for media, NumPy for the
 reference picture and sound code, and wgpu (Metal, Direct3D 12, Vulkan) for speed. Python stays
 in charge and never touches a pixel in a loop.
 

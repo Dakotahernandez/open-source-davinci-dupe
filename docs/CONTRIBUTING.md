@@ -4,7 +4,7 @@ Thank you for looking at the code. This page gets you from a fresh copy to a tes
 
 ## Setting up
 
-You need Python 3.11 or newer (3.13 is what the packaged apps use) and nothing else. There is no separate FFmpeg to install.
+You need Python 3.12 or newer (3.13 is what the packaged apps use) and nothing else. There is no separate FFmpeg to install.
 
 ```
 git clone https://github.com/Dakotahernandez/open-source-davinci-dupe

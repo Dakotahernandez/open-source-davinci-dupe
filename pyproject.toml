@@ -7,10 +7,10 @@ name = "splicewell"
 version = "0.1.0"
 description = "Splicewell, a desktop video editor for cutting, grading, mixing and exporting"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
   "PySide6-Essentials>=6.8",
-  "av>=18",
+  "av>=19",
   "numpy>=2.0",
   "scipy>=1.14",
   "wgpu>=0.22",
