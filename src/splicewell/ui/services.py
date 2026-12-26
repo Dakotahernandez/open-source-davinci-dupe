@@ -12,6 +12,7 @@ from ..audio.mixer import AudioSource, Mixer
 from ..config import Settings
 from ..engine.cpu import Renderer
 from ..engine.select import make_renderer
+from ..media.proxies import ProxyService
 from ..media.reader import MediaSource
 from ..media.thumbs import ThumbService
 from ..media.waves import WaveService
@@ -29,6 +30,7 @@ class Services:
         self.media = MediaSource()
         self.thumbs = ThumbService()
         self.waves = WaveService()
+        self.proxies = ProxyService()
         self.audio = AudioSource()
         self.mixer = Mixer(self.audio)
         self.renderer: Renderer = make_renderer(self.media, self.settings["playback.gpu_adapter"])
@@ -46,6 +48,7 @@ class Services:
             from .viewer import commands, handles
             from .viewer.overlays import OverlayManager
 
+            self.proxies.bind(session)
             self.player = PlaybackController(session, self, device=AudioOut())
             self.overlays = OverlayManager()
             handles.install(session, self.overlays)
@@ -64,7 +67,7 @@ class Services:
 
     def close(self) -> None:
         self.jobs.close()
-        for part in (self.player, self.renderer, self.thumbs, self.waves, self.media):
+        for part in (self.player, self.renderer, self.proxies, self.thumbs, self.waves, self.media):
             try:
                 if part is not None:
                     part.close()
