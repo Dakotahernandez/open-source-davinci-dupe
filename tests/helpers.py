@@ -33,7 +33,7 @@ def read_number(img: np.ndarray) -> int:
     h, w = img.shape[:2]
     x = img[: h // 6, :, :3].astype(np.float32)
     if img.dtype != np.uint8:
-        x = x * 255
+        x = x / 257 if img.dtype == np.uint16 else x * 255
     return sum(1 << b for b in range(16) if x[h // 24 : h // 9, int((b + 0.3) * w / 16) : int((b + 0.7) * w / 16)].mean() > 126)
 
 

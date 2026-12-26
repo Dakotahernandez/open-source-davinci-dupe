@@ -13,6 +13,7 @@ from math import floor
 from typing import Any
 
 from ..effects import registry
+from ..media.sequence import reader_kind
 from ..model.params import evaluate
 from ..model.types import (
     GRADE_INPUT,
@@ -205,9 +206,10 @@ def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxi
     item = project.media_item(clip.media_id)
     if item is None or item.video is None:
         return None
-    path = item.proxy_path if use_proxies and item.proxy_path else item.path
+    proxy = use_proxies and item.proxy_path
+    path = item.proxy_path if proxy else item.path
     moving = item.kind != "image"
-    return LayerPlan(source="media", path=path, media_id=item.id, media_kind=item.kind,
+    return LayerPlan(source="media", path=path, media_id=item.id, media_kind="video" if proxy else reader_kind(item),
                      native=(item.video.width, item.video.height), time=source_time(clip, f, tl.fps) if moving else Fraction(0),
                      source_fps=item.video.fps if moving else Fraction(0), speed=float(evaluate(clip.speed, f)),
                      opaque=not item.video.has_alpha, retime=clip.retime_quality if moving else "nearest", **common)
