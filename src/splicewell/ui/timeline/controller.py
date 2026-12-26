@@ -755,7 +755,8 @@ class TimelineController(QObject):
             self.say("Select a clip on the timeline and open its replacement in the source viewer")
             return
         first = next((c for c in clips if self.tl.find_clip(c.id)[0].kind == "video"), clips[0])
-        self.edit("Replace clip", lambda tl: ops.replace_source(tl, first.id, items[0], linked=self.session.linked_selection))
+        if not self.edit("Replace clip", lambda tl: ops.replace_source(tl, first.id, items[0], linked=self.session.linked_selection)):
+            self.say("Nothing was replaced. It works for clips made from a file, on a track that is not locked")
 
     def insert_media(self, media_ids, mode: str = "append") -> None:
         """For other panels: place these library items on the target tracks."""
