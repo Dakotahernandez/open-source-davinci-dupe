@@ -22,8 +22,19 @@ class Services:
         self.audio = AudioSource()
         self.mixer = Mixer(self.audio)
         self.renderer: Renderer = CpuRenderer(self.media)
+        self.player = None  # playback.controller.PlaybackController, after attach
+
+    def attach(self, session) -> None:
+        """Make the parts that follow the session. The main window calls this once, before any panel."""
+        from ..audio.device import AudioOut
+        from ..playback.controller import PlaybackController
+
+        if self.player is None:
+            self.player = PlaybackController(session, self, device=AudioOut())
 
     def close(self) -> None:
+        if self.player is not None:
+            self.player.close()
         self.thumbs.close()
         self.waves.close()
         self.media.close()

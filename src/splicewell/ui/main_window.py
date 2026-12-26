@@ -41,6 +41,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.session = session or EditorSession()
         self.services = services or Services()
+        self.services.attach(self.session)
         self.panels: dict[str, QWidget] = {}
         self._slots: dict[tuple[str, str], tuple[QTabWidget | QVBoxLayout, int]] = {}
         self.resize(1600, 950)
