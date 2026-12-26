@@ -196,9 +196,13 @@ class TimelineController(QObject):
             return
 
         first = min((c.start for c in self.clips()), default=None)
+        old = self.tl
         if self.edit(label, lambda tl: ops.delete(tl, ids, ripple)):
             self.session.set_selection(())
-            if ripple and first is not None and self.session.playhead > first:
+            if ripple and first is not None and self.tl == ops.delete(old, ids):
+                if any(c.start >= first for t in self.tl.tracks for c in t.clips):
+                    self.say("Deleted. The later clips stay where they are, so that the shot under it stays whole")
+            elif ripple and first is not None and self.session.playhead > first:
                 self.session.set_playhead(first)
         else:
             self.say("Nothing deleted. The track may be locked")

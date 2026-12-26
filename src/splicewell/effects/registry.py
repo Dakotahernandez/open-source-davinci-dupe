@@ -28,6 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
+from threading import RLock
 from typing import Any
 
 import numpy as np
@@ -141,7 +142,8 @@ class RenderContext:
 
 
 _effects: dict[str, EffectDef] = {}
-_loaded = False
+_loaded = _loading = False
+_load_lock = RLock()  # the effects may ask for each other while they load
 
 
 def register(d: EffectDef) -> EffectDef:
@@ -153,16 +155,23 @@ def register(d: EffectDef) -> EffectDef:
 
 def _load() -> None:
     """Import every module that registers effects. Add new built-in modules to BUILTIN."""
-    global _loaded
+    global _loaded, _loading
     if _loaded:
         return
-    _loaded = True
-    from importlib import import_module
+    with _load_lock:  # a second thread waits for the whole set instead of finding half of it
+        if _loaded or _loading:
+            return
+        _loading = True
+        from importlib import import_module
 
-    from . import BUILTIN
+        from . import BUILTIN
 
-    for name in BUILTIN:
-        import_module(name)
+        try:
+            for name in BUILTIN:
+                import_module(name)
+            _loaded = True
+        finally:
+            _loading = False
 
 
 def get(effect_id: str) -> EffectDef | None:

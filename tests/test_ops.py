@@ -333,3 +333,21 @@ def test_quick_on_a_long_edit(n):
     ops.split(tl, 25025)
     ops.delete(tl, ["v3", "a3"], ripple=True)
     assert time.perf_counter() - t0 < 0.5
+
+
+def test_ripple_never_cuts_the_shot_under_a_title_or_cutaway():
+    tl = lay({**PAIR, "V2": [("x", 120, 180, 0, "9"), ("y", 210, 240)], "A2": [("p", 120, 180, 0, "9")], "A3": [("bed", 0, 400)]})
+    assert shape(ops.delete(tl, ["x", "p"], ripple=True)) == shape(ops.delete(tl, ["x", "p"]))
+    assert shape(ops.trim(tl, "x", "out", -20, ripple=True)) == shape(ops.trim(tl, "x", "out", -20))
+    assert shape(ops.trim(tl, "x", "in", 20, ripple=True)) == shape(ops.trim(tl, "x", "in", 20))
+    assert shape(ops.trim(tl, "x", "out", 10, ripple=True))["V1"] == shape(tl)["V1"], "and no hole opens in it either"
+    assert shape(ops.set_speed(tl, "x", 2.0, ripple=True))["V1"] == shape(tl)["V1"]
+    assert shape(ops.set_speed(tl, "x", 0.5, ripple=True))["V1"] == shape(tl)["V1"]
+    # what lies over a shot that goes is still shortened with it, and a sound effect takes no picture along
+    t = ok(ops.delete(tl, ["B", "b"], ripple=True))
+    assert shape(t)["V1"] == [("A", 0, 100, 10), ("C", 100, 200, 0)] and shape(t)["V2"] == [("y", 110, 140, 0)]
+    tl = lay({**PAIR, "A2": [("n", 20, 40), ("N", 210, 220)]})
+    assert shape(ops.delete(tl, ["n"], ripple=True))["V1"] == shape(tl)["V1"]
+    # over nothing the space closes as always
+    tl = lay({"V1": [("A", 0, 100), ("B", 200, 300)], "V2": [("x", 50, 150)]})
+    assert shape(ok(ops.delete(tl, ["x"], ripple=True)))["V1"] == [("A", 0, 100, 0), ("B", 150, 250, 0)]

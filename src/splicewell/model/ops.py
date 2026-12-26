@@ -141,7 +141,8 @@ def trim(tl: Timeline, clip_id: str, edge: str, dframes: int, ripple: bool = Fal
     """Move a clip's "in" or "out" edge by ``dframes`` (right is positive).
 
     Without ripple the edge stops at the next clip. With ripple the clips after it move along; an
-    "in" trim then keeps the clip where it starts and changes what it starts with.
+    "in" trim then keeps the clip where it starts and changes what it starts with. A title or a cutaway
+    over another shot is trimmed without ripple, so that the shot under it stays whole.
     """
     w = Work(tl)
     group = w.find((clip_id,), linked)
@@ -152,6 +153,10 @@ def trim(tl: Timeline, clip_id: str, edge: str, dframes: int, ripple: bool = Fal
         # An inner piece that starts later in its source leaves the sound it was cut over.
         tid, c = group[clip_id]
         group = {clip_id: (tid, replace(c, link_id=""))}
+    if ripple:
+        c, goes = whole[clip_id][1], dframes if edge == "in" else -dframes  # frames taken off
+        span = (c.start, c.start + max(goes, 1)) if edge == "in" else (c.end - max(goes, 0), c.end + (goes <= 0))
+        ripple = not w.beneath(group.values(), *span)
     lo, hi = -BIG, BIG
     for tid, c in group.values():
         head, tail = handles(c, tl.fps, source_len)
@@ -311,7 +316,8 @@ def split(tl: Timeline, frame: int, ids: Iterable[str] | None = None, linked: bo
 
 
 def delete(tl: Timeline, ids: Iterable[str], ripple: bool = False, linked: bool = False) -> Timeline:
-    """Remove clips, and transitions too when ``ids`` names them. Ripple closes the space they leave."""
+    """Remove clips, and transitions too when ``ids`` names them. Ripple closes the space they leave,
+    except where they lie over another shot: a title that goes takes nothing from the picture under it."""
     w = Work(tl)
     ids = set(ids)
     locked = {t.id for t in tl.tracks if t.locked}
@@ -604,6 +610,9 @@ def set_speed(tl: Timeline, clip_id: str, speed: Param, ripple: bool = False, li
     new = {i: lead if c is main else _respeed_with(c, main, lead, speed, tl.fps) for i, (_, c) in group.items()}
     shift = main.start - min(new[c.id].start for c in tracks[home])
     delta = max(new[c.id].end for c in tracks[home]) + shift - tracks[home][-1].end
+    if ripple and delta:  # over another shot nothing else moves
+        at = tracks[home][-1].end
+        ripple = not w.beneath(group.values(), min(at + delta, at), at + (delta > 0))
     for tid, cs in tracks.items():
         floor_at, stop = w.neighbours(tid, cs[0])[0], w.neighbours(tid, cs[-1])[1]
         floor_at = floor_at.end if floor_at else 0

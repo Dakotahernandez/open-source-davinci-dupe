@@ -111,3 +111,16 @@ def test_labels_and_ranges_are_complete():
                 assert q.min <= q.default <= q.max and q.step > 0, (d.id, q.id)
             if q.kind == "choice":
                 assert q.default in [c[0] for c in q.choices], (d.id, q.id)
+
+
+def test_threads_that_ask_first_together_all_get_the_whole_set():
+    """The first picture is drawn by several threads. None of them may see a half filled list."""
+    import subprocess
+    import sys
+
+    code = ("from concurrent.futures import ThreadPoolExecutor as P\nfrom splicewell.effects import registry as r\n"
+            "from splicewell.model import EffectInstance\n"
+            "with P(6) as p: got = list(p.map(lambda i: len(r.resolve(EffectInstance('title.text', {}), 0)), range(6)))\n"
+            "assert min(got) > 10, got\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr

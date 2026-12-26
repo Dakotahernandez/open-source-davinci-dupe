@@ -337,6 +337,26 @@ class Work:
         direct = set(direct)
         return [t.id for t in self.tracks if not t.locked and (t.id in direct or (t.sync_lock if only is None else t.id in only))]
 
+    def beneath(self, edited: Iterable[tuple[str, Clip]], f0: int, f1: int) -> list[tuple[int, int]]:
+        """Where in ``[f0, f1)`` the edited clips lie over other shots, on tracks that a ripple would move.
+
+        Closing the space of a title or a cutaway must not take the same stretch out of the shot under it.
+        For a picture that is every clip on a lower picture track. For sound without a picture it is every
+        picture, and the sound that belongs to one.
+        """
+        edited = list(edited)
+        mine, links = {t for t, _ in edited}, {c.link_id for _, c in edited if c.link_id}
+        pictures = [t.id for t in self.of_kind("video")]
+        low = min((pictures.index(t) for t in mine if t in pictures), default=None)
+        out = []
+        for t in self.ripple_tracks(()):
+            if t in mine or (t in pictures and low is not None and pictures.index(t) > low) or (t not in pictures and low == 0):
+                continue
+            for c in self.clips[t]:
+                if c.start < f1 and c.end > f0 and (t in pictures or c.link_id) and c.link_id not in links:
+                    out.append((max(c.start, f0), min(c.end, f1)))
+        return sorted(out)
+
     def ripple(self, at: int, delta: int, direct: Mapping[str, int] | Iterable[str] = (), skip: Iterable[str] = (),
                only: set[str] | None = None, hole: tuple[int, int] | None = None) -> None:
         """Shift everything from ``at`` on by ``delta`` frames, on every track that follows ripple edits.
@@ -441,7 +461,9 @@ class Work:
         self.ripple(frame, length, direct, only=only)
 
     def close_holes(self, removed: list[tuple[str, Clip]], only: set[str] | None = None) -> list[tuple[int, int]]:
-        """Close the space that removed clips left. Returns the closed ranges, last first."""
+        """Close the space that removed clips left. Returns the closed ranges, last first.
+
+        Space over another shot stays open, see ``beneath``."""
         direct = {t for t, _ in removed}
         holes = merge_ranges((c.start, c.end) for _, c in removed)
         if not holes:
@@ -465,6 +487,13 @@ class Work:
                         c.link_id and ((c.end > r1 and begin[c.link_id] >= r1) or (c.start < r0 and finish[c.link_id] <= r0))
                     ):
                         busy.append((max(c.start, r0), min(c.end, r1)))
+        if only is None:
+            groups: dict[str, list[tuple[str, Clip]]] = {}
+            for t, c in removed:
+                groups.setdefault(c.link_id or c.id, []).append((t, c))
+            for g in groups.values():
+                for _, c in g:
+                    busy += self.beneath(g, c.start, c.end)
         busy.sort()
         ranges = []
         for h in holes:
