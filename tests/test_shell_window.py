@@ -132,7 +132,7 @@ def test_layout_comes_back_and_resets(home, qtbot):
     w2 = MainWindow()
     w2.show()
     sizes = w2._outer[page].sizes()  # shares, since a small screen may make the window lower
-    assert abs(sizes[0] / sum(sizes) - got[0] / sum(got)) < 0.04
+    assert abs(sizes[0] / sum(sizes) - got[0] / sum(got)) < 0.1  # the panels' smallest heights count for more there
     w2.reset_layout()
     sizes = w2._outer[page].sizes()
     assert abs(sizes[0] / sum(sizes) - before[0] / sum(before)) < 0.08
