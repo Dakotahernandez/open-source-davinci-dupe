@@ -38,7 +38,7 @@ from .other_pages import (
 )
 
 KIND_NAMES = {"media": "Clip", "title": "Title", "generator": "Generator", "adjustment": "Adjustment layer", "compound": "Compound clip",
-              "subtitle": "Caption"}
+              "subtitle": "Subtitle"}
 KIND_COLOURS = {"title": "clip_title", "generator": "clip_generator", "adjustment": "clip_adjust", "compound": "clip_compound",
                 "subtitle": "clip_subtitle"}
 PAGES: dict[str, type[Page]] = {
@@ -215,7 +215,7 @@ class InspectorPanel(QWidget):
             _k, c = find_owner(self.session.timeline, t.generator[0])
             out.append(("title", KIND_NAMES.get(c.kind, "Title")))
         if t.captions:
-            out.append(("caption", "Caption"))
+            out.append(("caption", "Subtitle"))
         if t.picture:
             out += [("video", "Video"), ("effects", "Effects")]
         if t.sound:

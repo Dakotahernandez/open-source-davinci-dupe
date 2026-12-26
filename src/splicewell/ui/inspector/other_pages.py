@@ -108,7 +108,7 @@ class GeneratorPage(Page):
 class CaptionPage(Page):
     def build(self) -> None:
         s = self.session
-        sec = self.add(Section("Caption", key="caption"))
+        sec = self.add(Section("Subtitle", key="caption"))
         sec.add(ParamRow(s, ParamDef("text", "Text", "text", "", animatable=False), self.bind("captions", "text")))
         sec.add(ParamRow(s, frames("duration", "Length", lo=1),
                          OpBinding(s, lambda: self.t.captions, ("duration",), lambda tl, i, v: write_duration(tl, i, v, False)),

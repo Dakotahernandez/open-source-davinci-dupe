@@ -219,6 +219,10 @@ class CueTable(QTableView):
         for i, n in enumerate((w, w, 52)):
             self.setColumnWidth(i, n)
 
+    def resizeEvent(self, e) -> None:
+        self.setColumnHidden(1, self.viewport().width() < 345)  # leave room for the words
+        super().resizeEvent(e)
+
     def mouseDoubleClickEvent(self, e) -> None:
         i = self.indexAt(e.position().toPoint())
         if i.isValid() and i.column() < 2:
@@ -367,6 +371,7 @@ class SubtitlePanel(QWidget):
         self.table.installEventFilter(self)
 
         low = QWidget()
+        low.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         ll = QVBoxLayout(low)
         ll.setContentsMargins(8, 6, 8, 6)
         ll.setSpacing(6)
@@ -388,15 +393,14 @@ class SubtitlePanel(QWidget):
         self.words = QPlainTextEdit(placeholderText="Select a subtitle to change its words")
         self.words.setTabChangesFocus(True)
         self.words.setAccessibleName("Subtitle text")
-        self.words.setMinimumHeight(56)
-        self.words.setMaximumHeight(92)
+        self.words.setFixedHeight(3 * QFontMetrics(self.font()).height() + 14)
         self.words.textChanged.connect(self._typed)
         self.words.installEventFilter(self)
         ll.addLayout(bar)
         ll.addWidget(self.words)
         ll.addWidget(self.info)
 
-        self.style_box = Section("Style", key="subtitle_style", reset=True)
+        self.style_box = Section("Style", key="subtitle_style", reset=True, open_=False)
         self.style_box.reset_requested.connect(lambda: self._meta("Reset subtitle style", style=None))
         d = registry.get("title.subtitle")
         self.rows = []
@@ -410,17 +414,25 @@ class SubtitlePanel(QWidget):
         holder = QWidget()
         hl = QVBoxLayout(holder)
         hl.setContentsMargins(0, 0, 0, 0)
-        hl.addWidget(low)
         hl.addWidget(self.style_box)
         hl.addStretch(1)
         area.setWidget(holder)
+        area.setMinimumHeight(32)
+        under = QWidget()
+        ul = QVBoxLayout(under)
+        ul.setContentsMargins(0, 0, 0, 0)
+        ul.setSpacing(0)
+        ul.addWidget(low)
+        ul.addWidget(area, 1)
 
         split = QSplitter(Qt.Vertical)
         split.addWidget(self.table)
-        split.addWidget(area)
+        split.addWidget(under)
         split.setStretchFactor(0, 1)
         split.setCollapsible(0, False)
-        split.setSizes([300, 230])
+        split.setSizes([320, 190])
+        self.table.setMinimumHeight(110)
+        self.style_box.opened.connect(lambda on: on and self.isVisible() and split.setSizes([split.height() * 2 // 5, split.height() * 3 // 5]))
         lay.addWidget(split, 1)
         return w
 

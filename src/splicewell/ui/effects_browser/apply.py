@@ -13,7 +13,6 @@ from ...model.types import Clip, EffectInstance, Timeline, Track, new_id
 
 MIME = "application/x-splicewell-effect"
 SECONDS = 5  # length of a new title or generator
-NOT_ON_CLIPS = ("transition", "title", "generator", "matte", "audio")
 
 
 def apply_effect(session, type_id: str, target_ids: Iterable[str] | None = None, params: dict[str, Any] | None = None,
@@ -33,7 +32,7 @@ def apply_effect(session, type_id: str, target_ids: Iterable[str] | None = None,
         return _no(session, "Open or create a timeline first")
     start = {**start, **(params or {})}
     ids = set(target_ids) if target_ids is not None else set(session.selection)
-    if d.category in ("title", "generator"):
+    if d.category in ("title", "generator", "audio_generator"):
         return _new_clip(session, tl, d, start, _name(type_id, d), session.playhead if frame is None else frame, track_id)
     if d.category == "transition":
         return _transition(session, tl, d, start, ids)
@@ -190,19 +189,20 @@ def _fit(project, tl: Timeline, a: Clip | None, b: Clip | None, want: int) -> tu
 def _new_clip(session, tl: Timeline, d, params, name: str, frame: int, track_id: str) -> bool:
     n = max(1, round(SECONDS * tl.fps))
     frame = max(0, int(frame))
-    clip = Clip(new_id(), d.category, name, frame, n, generator=EffectInstance(d.id, dict(params)))
+    kind = "audio" if d.category == "audio_generator" else "video"
+    clip = Clip(new_id(), "title" if d.category == "title" else "generator", name, frame, n, generator=EffectInstance(d.id, dict(params)))
     if track_id:
         t = tl.track(track_id)
-        if t is None or t.kind != "video":
-            return _no(session, "Titles and generators go on a picture track")
+        if t is None or t.kind != kind:
+            return _no(session, f"{name} goes on a {'sound' if kind == 'audio' else 'picture'} track")
         if t.locked:
             return _no(session, "The track is locked. Unlock it first")
 
     def go(tl: Timeline) -> Timeline:
-        t = tl.track(track_id) if track_id else _free_track(tl, frame, frame + n)
+        t = tl.track(track_id) if track_id else _free_track(tl, kind, frame, frame + n)
         if t is None:
             have = {t.id for t in tl.tracks}
-            tl = ops.add_track(tl, "video")
+            tl = ops.add_track(tl, kind)
             t = next(t for t in tl.tracks if t.id not in have)
         return ops.overwrite(tl, {t.id: [clip]}, frame)
 
@@ -214,13 +214,13 @@ def _new_clip(session, tl: Timeline, d, params, name: str, frame: int, track_id:
     return True
 
 
-def _free_track(tl: Timeline, f0: int, f1: int) -> Track | None:
-    """The lowest picture track above everything in this range that is free, unlocked and shown."""
-    tracks = tl.video_tracks()
+def _free_track(tl: Timeline, kind: str, f0: int, f1: int) -> Track | None:
+    """A free, unlocked track that is switched on: for pictures the lowest above everything in this range."""
+    tracks = tl.video_tracks() if kind == "video" else tl.audio_tracks()
     busy = [any(c.start < f1 and c.end > f0 for c in t.clips) for t in tracks]
-    first = max((i for i, b in enumerate(busy) if b), default=-1) + 1
+    first = max((i for i, b in enumerate(busy) if b), default=-1) + 1 if kind == "video" else 0
     solo = any(t.solo for t in tracks)
-    return next((t for t in tracks[first:] if not t.locked and not t.muted and (t.solo or not solo)), None)
+    return next((t for t, b in list(zip(tracks, busy, strict=True))[first:] if not b and not t.locked and not t.muted and (t.solo or not solo)), None)
 
 
 # ---------------------------------------------------------------- sound

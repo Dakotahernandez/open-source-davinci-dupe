@@ -263,3 +263,22 @@ def test_grid_fills_its_width(panel, qtbot):
         left = panel.grid.viewport().width() - cols * panel.grid.gridSize().width()
         assert 0 <= left < cols + 2
         assert panel.grid.indexAt(QPoint(5 + panel.grid.gridSize().width() * (cols - 1), 20)).isValid()
+
+
+def test_sound_generators_go_on_a_sound_track(session):
+    session.set_playhead(10)
+    assert apply_effect(session, "audio.tone")
+    a = session.timeline.audio_tracks()
+    assert (a[1].clips[0].kind, a[1].clips[0].start) == ("generator", 10)
+    assert not apply_effect(session, "audio.tone", frame=0, track_id=session.timeline.video_tracks()[0].id)
+
+
+def test_a_look_dropped_on_the_timeline(session):
+    from splicewell.ui.timeline.controller import TimelineController
+
+    c = TimelineController.__new__(TimelineController)
+    c.session = session
+    t = session.timeline.video_tracks()[1]
+    assert c.drop_effect("generator.particles@snow", t, 12, 5)
+    clip = session.timeline.video_tracks()[1].clips[0]
+    assert clip.start == 12 and clip.name == "Snow" and clip.generator.params["count"] == 420

@@ -47,11 +47,12 @@ from .apply import MIME, apply_effect
 from .previews import FPS, FRAMES, Previews, animates
 
 NAMES = {
-    "title": "Titles", "generator": "Generators", "transition": "Transitions", "audio": "Sound effects",
+    "title": "Titles", "generator": "Generators", "transition": "Transitions", "audio": "Sound effects", "audio_generator": "Sounds",
     "blur": "Blur", "sharpen": "Sharpen", "color": "Colour", "key": "Keying", "stylize": "Stylise", "distort": "Distort",
     "light": "Light", "repair": "Repair", "utility": "Utility",
 }
 FIRST = ("title", "generator", "transition")
+SOUND = ("audio", "audio_generator")
 ICONS = {"title": "title", "generator": "image", "transition": "transition", "audio": "audio", "picture": "effects", "fav": "star", "recent": "history",
          "all": "grid"}
 RECENTS = 16
@@ -68,7 +69,7 @@ class Item:
 
 def catalogue() -> list[Item]:
     """Every effect that can be put on the timeline, each followed by its ready-made looks."""
-    order = {c: i for i, c in enumerate((*FIRST, *(k for k in NAMES if k not in FIRST and k != "audio"), "audio"))}
+    order = {c: i for i, c in enumerate((*FIRST, *(k for k in NAMES if k not in FIRST and k not in SOUND), *SOUND))}
     out = []
     for d in sorted(registry.all_effects(), key=lambda d: (order.get(d.category, 99), _rank(d), d.name.lower())):
         if d.category == "matte":  # these belong to grade nodes
@@ -165,7 +166,7 @@ class CardDelegate(QStyledItemDelegate):
             q.drawImage(QRectF(r), img)
             q.setClipping(False)
         elif p.previews.has_no_picture(it.id):
-            name = "audio" if it.category == "audio" else "curve" if it.category == "color" else "effects"
+            name = "audio" if it.category == "audio" else "note" if it.category == "audio_generator" else "curve" if it.category == "color" else "effects"
             pm = pixmap(name, 28, C["text_dim"])
             q.drawPixmap(QPoint(r.center().x() - 13, r.center().y() - 13), pm)
         if chosen or hot:
@@ -410,14 +411,15 @@ class EffectsPanel(QWidget):
         for c in FIRST:
             if c in have:
                 row(self.tree, NAMES[c], c, ICONS[c])
-        kinds = [c for c in (*NAMES, *sorted(have - set(NAMES))) if c in have and c not in FIRST and c != "audio"]
+        kinds = [c for c in (*NAMES, *sorted(have - set(NAMES))) if c in have and c not in FIRST and c not in SOUND]
         if kinds:
             top = row(self.tree, "Picture", "picture", ICONS["picture"])
             for c in kinds:
                 row(top, NAMES.get(c, c.capitalize()), c)
             top.setExpanded(True)
-        if "audio" in have:
-            row(self.tree, NAMES["audio"], "audio", ICONS["audio"])
+        for c, ic in zip(SOUND, ("audio", "note"), strict=True):
+            if c in have:
+                row(self.tree, NAMES[c], c, ic)
         self.tree.setCurrentItem(first)
 
     def category(self) -> str:
@@ -453,7 +455,7 @@ class EffectsPanel(QWidget):
         elif key == "recent":
             found = [by[i] for i in self.recent]
         elif key == "picture":
-            found = [i for i in self.items if i.category not in (*FIRST, "audio")]
+            found = [i for i in self.items if i.category not in (*FIRST, *SOUND)]
         else:
             found = [i for i in self.items if key in ("all", i.category)]
         self.previews.forget_waiting()

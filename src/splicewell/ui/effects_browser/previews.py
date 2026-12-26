@@ -116,7 +116,7 @@ def scene(effect_id: str) -> _Scene | None:
     """How to draw a preview. None when the effect has no picture, as with sound."""
     kind, extra = split_id(effect_id)
     d = registry.get(kind)
-    if d is None or d.cpu is None or d.category in ("audio", "matte"):
+    if d is None or d.cpu is None or d.category in ("audio", "audio_generator", "matte"):
         return None
     if d.category == "transition":
         a, b = samples.lake(W, H), samples.town(W, H)
