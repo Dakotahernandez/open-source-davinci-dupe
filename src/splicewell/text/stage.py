@@ -130,9 +130,11 @@ class Stage:
             a = a * np.float32(opacity)
         if self.acc is None:
             self.acc = np.zeros((self.h, self.w, 4), np.float32)
-        d = self.acc[cy0:cy1, cx0:cx1]
-        d *= 1 - a[..., 3:4]
-        d += a
+            self.acc[cy0:cy1, cx0:cx1] = a
+        else:
+            d = self.acc[cy0:cy1, cx0:cx1]
+            d *= 1 - a[..., 3:4]
+            d += a
         b = self._box
         self._box = [min(b[0], cx0), min(b[1], cy0), max(b[2], cx1), max(b[3], cy1)]
 
@@ -142,8 +144,13 @@ class Stage:
             return np.zeros((self.h, self.w, 4), np.float32)
         x0, y0, x1, y1 = self._box
         d = self.acc[y0:y1, x0:x1]
-        a = d[..., 3:4]
-        np.divide(d[..., :3], a, out=d[..., :3], where=a > 1e-5)
+        # Rows with nothing in them, as between the lines of a credits roll, need no work.
+        rows = np.flatnonzero(d[..., 3].max(1) > 1e-5)
+        for part in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(rows) else ():
+            band = d[part[0] : part[-1] + 1]
+            a = band[..., 3:4]
+            k = np.divide(1, a, out=np.ones_like(a), where=a > 1e-5)
+            band[..., :3] *= k
         return self.acc
 
     # ---- shapes
