@@ -492,7 +492,7 @@ class EffectsPanel(QWidget):
 
     # ---- doing things
     def apply(self, id: str) -> bool:
-        if not id or not apply_effect(self.session, id):
+        if not id or not apply_effect(self.session, id, transition_seconds=self.settings["timeline.transition_seconds"]):
             return False
         self.recent = [id, *(i for i in self.recent if i != id)][:RECENTS]
         self.settings.set("effects.recent", self.recent)
@@ -512,6 +512,10 @@ class EffectsPanel(QWidget):
         m = QMenu(self)
         m.addAction("Apply").triggered.connect(lambda: self.apply(it.id))
         m.addAction("Remove from favourites" if it.id in self.favourites else "Add to favourites").triggered.connect(lambda: self.toggle_favourite(it.id))
+        if it.category == "transition":
+            a = m.addAction("Use as the default transition")
+            a.setEnabled(self.settings["timeline.transition"] != it.id)
+            a.triggered.connect(lambda: self.settings.set("timeline.transition", it.id))
         m.exec(self.grid.viewport().mapToGlobal(pos))
 
     def eventFilter(self, obj, e) -> bool:
