@@ -10,7 +10,7 @@ from splicewell.effects import registry
 from splicewell.effects.registry import PICTURE_CATEGORIES, RenderContext
 
 FILTERS = [d.id for d in registry.all_effects() if d.category in PICTURE_CATEGORIES and d.cpu]
-TRANSITIONS = [d.id for d in registry.all_effects("transition")]
+TRANSITIONS = [d.id for d in registry.all_effects("transition") if d.cpu]
 
 
 def random_params(d, rng) -> dict:

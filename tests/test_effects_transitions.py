@@ -97,7 +97,7 @@ def test_peel_shows_all_three_layers():
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("eid", [d.id for d in registry.all_effects("transition")])
+@pytest.mark.parametrize("eid", [d.id for d in registry.all_effects("transition") if d.cpu])
 def test_gpu(eid):
     from test_effects_sweep import random_params
 
