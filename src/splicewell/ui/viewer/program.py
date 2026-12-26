@@ -132,7 +132,7 @@ class ProgramViewer(QWidget):
         a.add("view.full_screen", "Full screen picture", lambda: self.toggle_feed("full"), "Shift+F", "View", "picture", checkable=True)
         a.add("view.second_screen", "Picture in its own window", lambda: self.toggle_feed("second"), "", "View", "picture", checkable=True)
         a.add("view.picture_fit", "Fit the picture", lambda: self.view.set_zoom(0), "Shift+0", "View", "zoom")
-        a.add("view.picture_actual", "Picture at 100%", self.view.actual_size, "Shift+1", "View", "zoom")
+        a.add("view.picture_actual", "Picture at 100%", self.view.actual_size, "Ctrl+1", "View", "zoom")
         a.add("view.compare", "Before and after wipe", self._toggle_wipe, "Ctrl+Alt+W", "View", "compare", checkable=True)
         a.add("view.bypass", "Leave out grades", self._toggle_bypass, "Ctrl+Shift+D", "View", "compare", checkable=True)
         a.add("view.save_frame", "Save this frame as a picture", self.save_frame, "Ctrl+Shift+E", "View", "compare")
