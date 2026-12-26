@@ -16,7 +16,6 @@ class SplicewellApp(QApplication):
     def __init__(self, argv: list[str]):
         super().__init__(argv)
         self.setApplicationName(APP_NAME)
-        self.setApplicationDisplayName(APP_NAME)
         self.setOrganizationName(APP_NAME)
         self.setApplicationVersion(__version__)
         self.window: MainWindow | None = None
