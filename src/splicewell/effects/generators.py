@@ -549,12 +549,10 @@ def _speck_tables(rows):
     return np.array(rows, np.float32).reshape(-1)
 
 
-def _visible(row, i, seed, ctx, reach):
-    """Every cell of a layer that can touch the frame: (column, row, hash key)."""
-    cell, fx, fy, ix, iy, depth = row
-    nx, ny = math.ceil(ctx.width / cell), math.ceil(ctx.height / cell)
-    r = 1 + math.ceil(reach / cell - 1e-9)
-    cx, cy = np.meshgrid(np.arange(-r, nx + r), np.arange(-r, ny + r))
+def _visible(row, ctx):
+    """The column and row of every cell whose speck can touch the frame. They reach one cell out."""
+    cell = row[0]
+    cx, cy = np.meshgrid(np.arange(-2, math.ceil(ctx.width / cell) + 1), np.arange(-2, math.ceil(ctx.height / cell) + 1))
     return cx.ravel(), cy.ravel()
 
 
@@ -571,7 +569,7 @@ def _particles(p, ctx):
     for i, row in enumerate(_particle_rows(p, ctx)):
         cell, fx, fy, ix, iy, depth = row
         # Specks never reach past the next cell, so a pixel only has to ask the nine cells around it.
-        cx, cy = _visible(row, i, seed, ctx, 0)
+        cx, cy = _visible(row, ctx)
         hx, hy, key = cx - int(ix), cy - int(iy), seed * 4096 + i * 16
         r1, r2, r3, r4, r5, r6 = (hash01(hx & 65535, hy & 65535, key + j) for j in range(6))
         sway = np.sin((t * (0.25 + 0.5 * r4) + r5) * TAU) * p["sway"] * k
@@ -715,7 +713,7 @@ def _starfield(p, ctx):
     cover_ = np.zeros((h, w), np.float32)
     for i, row in enumerate(_star_rows(p, ctx)):
         cell, fx, fy, ix, iy, depth = row
-        cx, cy = _visible(row, i, seed, ctx, 0)
+        cx, cy = _visible(row, ctx)
         hx, hy, key = (cx - int(ix)) & 65535, (cy - int(iy)) & 65535, seed * 4096 + i * 16
         r1, r2, r3, r4, r5 = (hash01(hx, hy, key + j) for j in range(5))
         x, y = (cx + r1 + fx) * cell, (cy + r2 + fy) * cell
