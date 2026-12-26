@@ -166,7 +166,7 @@ class CardDelegate(QStyledItemDelegate):
             q.drawImage(QRectF(r), img)
             q.setClipping(False)
         elif p.previews.has_no_picture(it.id):
-            name = "audio" if it.category == "audio" else "note" if it.category == "audio_generator" else "curve" if it.category == "color" else "effects"
+            name = "audio" if it.category.startswith("audio") or it.category == "transition" else "curve" if it.category == "color" else "effects"
             pm = pixmap(name, 28, C["text_dim"])
             q.drawPixmap(QPoint(r.center().x() - 13, r.center().y() - 13), pm)
         if chosen or hot:

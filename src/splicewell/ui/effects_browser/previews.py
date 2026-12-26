@@ -39,7 +39,7 @@ DEMO: dict[str, dict[str, Any]] = {
 
 def animates(effect_id: str) -> bool:
     d = registry.get(split_id(effect_id)[0])
-    return d is not None and d.category in MOVING and d.id not in ("generator.solid", "generator.bars", "generator.chart")
+    return d is not None and d.category in MOVING and "sound" not in d.tags and d.id not in ("generator.solid", "generator.bars", "generator.chart")
 
 
 def demo_params(d: EffectDef, img: np.ndarray, ctx: RenderContext) -> dict[str, Any] | None:
@@ -116,7 +116,7 @@ def scene(effect_id: str) -> _Scene | None:
     """How to draw a preview. None when the effect has no picture, as with sound."""
     kind, extra = split_id(effect_id)
     d = registry.get(kind)
-    if d is None or d.cpu is None or d.category in ("audio", "audio_generator", "matte"):
+    if d is None or d.cpu is None or d.category in ("audio", "audio_generator", "matte") or "sound" in d.tags:
         return None
     if d.category == "transition":
         a, b = samples.lake(W, H), samples.town(W, H)
@@ -127,7 +127,7 @@ def scene(effect_id: str) -> _Scene | None:
             ctx = _ctx(W, H, i, progress=t)
             return to_qimage(np.asarray(a if t <= 0 else b if t >= 1 else d.cpu(a, b, p, ctx), np.float32))
 
-        return _Scene(transition, round(FRAMES * STILL_AT))
+        return _Scene(transition, round(FRAMES * (0.32 if d.id == "transition.dip" else STILL_AT)))
     if d.category == "generator":
         p = d.defaults() | extra
         n = FRAMES if "start" not in p else round(p["start"] * FPS)
