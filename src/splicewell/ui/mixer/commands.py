@@ -79,12 +79,12 @@ def crossfade_cuts(session, services, seconds: float = 0.1) -> None:
 
     def go(tl):
         n = max(2, round(Fraction(seconds).limit_denominator(1000) * tl.fps))
+        joins = []
         for t in tl.audio_tracks():
             have = {x.clip_a for x in t.transitions}
-            for a, b in zip(t.clips, t.clips[1:], strict=False):
-                if a.end == b.start and a.id not in have and (a.id in ids or b.id in ids) and not t.locked:
-                    tl = ops.add_transition(tl, a.id, b.id, "audio.crossfade", n, "center", source_len=sources)
-        return tl
+            joins += [(a.id, b.id, "audio.crossfade", n, "center", None) for a, b in zip(t.clips, t.clips[1:], strict=False)
+                      if a.end == b.start and a.id not in have and (a.id in ids or b.id in ids) and not t.locked]
+        return ops.add_transitions(tl, joins, sources)
 
     if not session.edit_timeline("Crossfade cuts", go):
         services.notify("There is no cut to crossfade. Select clips that touch another clip.", "info")

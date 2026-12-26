@@ -193,3 +193,23 @@ def test_threads_end_with_the_services(home, qtbot):
     s.close()
     left = [t.name for t in threading.enumerate() if t not in before and t.is_alive() and not t.name.startswith(("open-renderer", "Poller"))]
     assert not [n for n in left if "wgpu" not in n.lower() and "Thread-" not in n], left
+
+
+def test_many_transitions_in_one_pass():
+    """The same as one after the other, and quick enough for a whole long timeline."""
+    import time
+
+    from splicewell.model import new_project, replace_track
+
+    tl = new_project().timelines[0]
+    many = tuple(Clip(f"c{i}", "adjustment", "x", i * 10, 10) for i in range(1500))
+    tl = replace_track(tl, replace(tl.video_tracks()[0], clips=many))
+    joins = [(f"c{i}", f"c{i + 1}", "transition.dissolve", 8 + i % 9, ("center", "start", "end")[i % 3], None) for i in range(1499)]
+    look = lambda t: [(x.clip_a, x.clip_b, x.start, x.duration) for x in t.tracks[0].transitions]  # noqa: E731
+    one = tl
+    for j in [*joins[:60], *joins[10:40:3]]:
+        one = ops.add_transition(one, *j)
+    assert look(ops.add_transitions(tl, [*joins[:60], *joins[10:40:3]])) == look(one)
+    t0 = time.process_time()
+    assert len(look(ops.add_transitions(tl, joins))) > 1000
+    assert time.process_time() - t0 < 1

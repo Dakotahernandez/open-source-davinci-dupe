@@ -250,13 +250,12 @@ def swap_clips(tl: Timeline, clip_a: str, clip_b: str, linked: bool = True) -> T
 
 def add_transitions_at_cuts(tl: Timeline, ids: Iterable[str], type: str, duration: int, source_len: Sources = None) -> Timeline:
     """A transition on every cut between two of the clips. Cuts that have one already keep it."""
-    ids = set(ids)
+    ids, joins = set(ids), []
     for t in tl.tracks:
         have = {(x.clip_a, x.clip_b) for x in t.transitions}
-        for a, b in zip(t.clips, t.clips[1:], strict=False):
-            if a.id in ids and b.id in ids and a.end == b.start and (a.id, b.id) not in have:
-                tl = ops.add_transition(tl, a.id, b.id, type, duration, source_len=source_len)
-    return tl
+        joins += [(a.id, b.id, type, duration, "center", None) for a, b in zip(t.clips, t.clips[1:], strict=False)
+                  if a.id in ids and b.id in ids and a.end == b.start and (a.id, b.id) not in have]
+    return ops.add_transitions(tl, joins, source_len) if joins else tl
 
 
 # ---------------------------------------------------------------- gaps

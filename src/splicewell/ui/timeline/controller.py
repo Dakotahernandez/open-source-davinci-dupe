@@ -557,11 +557,17 @@ class TimelineController(QObject):
         return (room, True) if room >= 4 else (want, False)
 
     def put_transition(self, tl: Timeline, type_id: str, a: Clip | None, b: Clip | None, want: int, params: dict | None = None) -> Timeline:
-        d, ok = self.fit_transition(tl, a, b, want)
-        if not ok:
+        return self.put_transitions(tl, type_id, [(a, b)], want, params)
+
+    def put_transitions(self, tl: Timeline, type_id: str, pairs, want: int, params: dict | None = None) -> Timeline:
+        joins, held = [], False
+        for a, b in pairs:
+            d, ok = self.fit_transition(tl, a, b, want)
+            held |= not ok
+            joins.append((a.id if a else "", b.id if b else "", type_id, d, "center" if a and b else ("end" if a else "start"), params or None))
+        if held:
             self.say("These clips have no spare footage at the cut, so the edge frames are held during the transition")
-        return ops.add_transition(tl, a.id if a else "", b.id if b else "", type_id, d, "center" if a and b else ("end" if a else "start"),
-                                  params=params or None)
+        return ops.add_transitions(tl, joins)
 
     def add_default_transition(self) -> None:
         tl = self.tl
@@ -594,10 +600,8 @@ class TimelineController(QObject):
             return
 
         def go(tl: Timeline) -> Timeline:
-            for a, b in jobs:
-                fa, fb = tl.find_clip(a) if a else None, tl.find_clip(b) if b else None
-                tl = self.put_transition(tl, type_id, fa and fa[1], fb and fb[1], want)
-            return tl
+            by = {c.id: c for t in tl.tracks for c in t.clips}
+            return self.put_transitions(tl, type_id, [(by.get(a), by.get(b)) for a, b in jobs], want)
 
         self.edit("Add transition", go)
 

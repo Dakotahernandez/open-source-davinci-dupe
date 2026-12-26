@@ -78,6 +78,7 @@ def window(tmp_path, monkeypatch, qtbot):
         w.show_page(pid)
     yield w
     w.session.mark_saved(w.session.path)
+    w._may_stop_jobs = lambda: True  # it asks about work that is still going on
     w.close()
 
 

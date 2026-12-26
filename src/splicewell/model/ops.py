@@ -818,28 +818,46 @@ def add_transition(tl: Timeline, clip_a: str, clip_b: str, type: str, duration: 
     place of a transition already on that cut. With ``source_len`` it is held to the unused footage
     on each side, since both pictures play during the whole transition.
     """
+    return add_transitions(tl, [(clip_a, clip_b, type, duration, align, params)], source_len)
+
+
+def add_transitions(tl: Timeline, joins: Iterable[tuple], source_len: Sources = None) -> Timeline:
+    """``add_transition`` for many cuts in one pass: (clip_a, clip_b, type, duration, align, params) of each."""
     w = Work(tl)
-    found = w.find(i for i in (clip_a, clip_b) if i)
-    ta, a = found.get(clip_a, ("", None))
-    tb, b = found.get(clip_b, ("", None))
-    if (clip_a and a is None) or (clip_b and b is None) or (a is None and b is None):
-        return tl
-    if a and b and (ta != tb or a.end != b.start):
-        return tl
-    pre, post = _around_cut(a, b, max(1, int(duration)), align, tl.fps, source_len)
-    if pre + post < 1:
-        return tl
-    tid, cut = ta or tb, b.start if b else a.end
-    w.trans = [x for x in w.trans if not (clip_a and x[0].clip_a == clip_a) and not (clip_b and x[0].clip_b == clip_b)]
-    # Make room beside transitions at the other ends of the two clips.
-    for x, p, q, _ in w.trans:
-        if a and x.clip_b == a.id:
-            pre = min(pre, a.duration - q)
-        if b and x.clip_a == b.id:
-            post = min(post, b.duration - p)
-    if pre + post < 1:
-        return tl
-    w.trans.append([Transition(new_id(), type, clip_a, clip_b, cut - pre, pre + post, dict(params or {})), pre, post, tid])
+    where = {c.id: (t.id, c) for t in tl.tracks if not t.locked for c in t.clips}
+    nothing = ("", None)
+    after = {x[0].clip_a: x for x in w.trans if x[0].clip_a}  # by the clip they lead out of
+    before = {x[0].clip_b: x for x in w.trans if x[0].clip_b}  # and into
+    gone: set[int] = set()
+    for clip_a, clip_b, type, duration, align, params in joins:
+        (ta, a), (tb, b) = where.get(clip_a, nothing), where.get(clip_b, nothing)
+        if (clip_a and a is None) or (clip_b and b is None) or (a is None and b is None):
+            continue
+        if a and b and (ta != tb or a.end != b.start):
+            continue
+        pre, post = _around_cut(a, b, max(1, int(duration)), align, tl.fps, source_len)
+        # Make room beside transitions at the other ends of the two clips.
+        if a and (x := before.get(a.id)):
+            pre = min(pre, a.duration - x[2])
+        if b and (x := after.get(b.id)):
+            post = min(post, b.duration - x[1])
+        if pre + post < 1:
+            continue
+        for x in (after.pop(clip_a, None), before.pop(clip_b, None)):
+            if x is not None:
+                gone.add(id(x))
+                if before.get(x[0].clip_b) is x:
+                    del before[x[0].clip_b]
+                if after.get(x[0].clip_a) is x:
+                    del after[x[0].clip_a]
+        tid, cut = ta or tb, b.start if b else a.end
+        x = [Transition(new_id(), type, clip_a, clip_b, cut - pre, pre + post, dict(params or {})), pre, post, tid]
+        w.trans.append(x)
+        if clip_a:
+            after[clip_a] = x
+        if clip_b:
+            before[clip_b] = x
+    w.trans = [x for x in w.trans if id(x) not in gone]
     return w.done()
 
 

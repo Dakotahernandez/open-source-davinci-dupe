@@ -154,14 +154,15 @@ def _transition(session, tl: Timeline, d, params, ids: set[str], want: int) -> b
 
     def go(tl: Timeline) -> Timeline:
         nonlocal held
+        joins = []
         for _f, _t, a, b in picked:
             n, ok = _fit(session.project, tl, a, b, want)
             held |= not ok
-            new = ops.add_transition(tl, a.id if a else "", b.id if b else "", d.id, n, "center" if a and b else "end" if a else "start", dict(params))
-            before = {x.id for t in tl.tracks for x in t.transitions}
-            made.extend(x.id for t in new.tracks for x in t.transitions if x.id not in before)
-            tl = new
-        return tl
+            joins.append((a.id if a else "", b.id if b else "", d.id, n, "center" if a and b else "end" if a else "start", params))
+        new = ops.add_transitions(tl, joins)
+        before = {x.id for t in tl.tracks for x in t.transitions}
+        made.extend(x.id for t in new.tracks for x in t.transitions if x.id not in before)
+        return new
 
     if not session.edit_timeline(label, go):
         return _no(session, "There is no room for a transition here. Another one already fills this clip")
