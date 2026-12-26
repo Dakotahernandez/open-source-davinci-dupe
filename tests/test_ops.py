@@ -16,6 +16,7 @@ from splicewell.model import (
     VideoInfo,
     evaluate,
     ops,
+    replace_clip,
     replace_track,
     source_time,
 )
@@ -266,7 +267,7 @@ def test_copy_paste_duplicate():
     assert shape(ok(ops.duplicate(tl, ["A"], 300)))["V1"][-1] == ("*", 300, 400, 10)
     t = ok(ops.paste(tl, data, 100, mode="insert"))
     assert t.duration == 500
-    hot = ops.replace_clip(tl, replace(tl.find_clip("A")[1], opacity=0.5, transform=replace(tl.find_clip("A")[1].transform, x=9, crop_top=0.2)))
+    hot = replace_clip(tl, replace(tl.find_clip("A")[1], opacity=0.5, transform=replace(tl.find_clip("A")[1].transform, x=9, crop_top=0.2)))
     d = ops.copy_clips(hot, ["A"])
     c = ops.paste_attributes(hot, d, ["B"], {"transform"}).find_clip("B")[1]
     assert (c.transform.x, c.transform.crop_top, c.opacity) == (9, 0.0, 1.0)
