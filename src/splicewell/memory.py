@@ -27,7 +27,7 @@ useful = _trim is not None
 
 
 def give_back() -> None:
-    """Runs on a thread of its own, since it can take some tens of milliseconds. Call it at rest."""
+    """Runs on a thread of its own, since it can take some milliseconds."""
 
     def work() -> None:
         with _busy:
