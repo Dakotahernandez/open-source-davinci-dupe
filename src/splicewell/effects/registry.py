@@ -41,7 +41,8 @@ PICTURE_CATEGORIES = ("blur", "sharpen", "color", "key", "stylize", "distort", "
 class ParamDef:
     id: str
     label: str
-    kind: str  # "float" "int" "bool" "choice" "color" (r,g,b,a) "point" (x,y) "text" "file" "font" "curve" "data"
+    # "float" "int" "bool" "choice" "color" (r,g,b,a) "wheel" (r,g,b,master) "point" (x,y) "text" "file" "font" "curve" "data"
+    kind: str
     default: Any
     min: float = 0.0
     max: float = 1.0
@@ -62,7 +63,7 @@ class GpuPass:
       samp(uv)        the same, bilinear, uv 0..1
       load0(px), samp0(uv)   the effect's original input, in any pass
       load_b(px), samp_b(uv) the second picture, for transitions
-      p.<param id>    params: float/int/bool/choice index as f32, point vec2f, color vec4f
+      p.<param id>    params: float/int/bool/choice index as f32, point vec2f, color and wheel vec4f
                       (text, file, font, curve and data params are not passed: use ``tables``)
       ctx.size vec2f  the effect's full size in pixels, the same in every pass
       ctx.out, ctx.tex vec2f   sizes of this pass's output and of its input

@@ -40,7 +40,7 @@ def param_fields(d: EffectDef, g: GpuEffect) -> tuple[tuple[str, str], ...]:
     """(name, WGSL type) of every member of ``p``, in order."""
     out: dict[str, str] = {}
     for q in d.params:
-        t = {"float": "f32", "int": "f32", "bool": "f32", "choice": "f32", "color": "vec4f", "point": "vec2f"}.get(q.kind)
+        t = {"float": "f32", "int": "f32", "bool": "f32", "choice": "f32", "color": "vec4f", "wheel": "vec4f", "point": "vec2f"}.get(q.kind)
         if t:
             out[q.id] = t
     for n in g.uniform_names:

@@ -23,6 +23,7 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
   return vec4f(c.rgb * exp2(p.stops), c.a);
 }"""),)),
     identity=lambda p: p["stops"] == 0,
+    description="Scales the picture by a power of two for each stop",
 ))
 
 
