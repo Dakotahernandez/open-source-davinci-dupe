@@ -539,7 +539,7 @@ class ExportPanel(QWidget):
             self.loud.set_value(s.loudness)
             visible |= dict.fromkeys(("sound", "kbps", "hz", "channels", "loud"), a is not None)
             visible["kbps"] = a is not None and a.lossy
-            visible["loud"] = a is not None and hasattr(plan, "LOUDNESS_WORKS")
+            visible["loud"] = a is not None
 
             if not self.film_title.busy:
                 self.film_title.set_value(s.title)

@@ -28,7 +28,7 @@ from ..engine.plan import plan_frame
 from ..media.reader import MediaSource
 from ..model.types import Project
 from . import encoders as enc
-from . import sidecar
+from . import level, sidecar
 from .convert import has_alpha, to_frame
 from .pipeline import Ordered, SoundFeed, threads_for
 from .plan import ExportCancelled, ExportError, ExportSettings, Job, check_destination, prepare
@@ -68,7 +68,7 @@ def export(
     if renderer is None and job.codec is not None:
         own = MediaSource()
         renderer = make_renderer(own)
-    run = _Run(project, timeline_id, job, renderer, mixer or Mixer(), progress, cancelled, preview, say)
+    run = _Run(project, timeline_id, job, renderer, mixer.fork() if mixer else Mixer(), progress, cancelled, preview, say)
     try:
         while True:
             try:
@@ -123,7 +123,7 @@ class _Run:
         self.progress, self.cancelled, self.preview, self.say = progress, cancelled, preview, say
         self._shown = 0.0
         self._lock = threading.Lock()
-        self.gain = 1.0
+        self.level: level.Level | None = None  # found once, kept when a failed encoder makes us start again
 
     # ---- control
     def check(self) -> None:
@@ -177,10 +177,22 @@ class _Run:
         if j.sound is None:
             return contextlib.nullcontext()
         a0, a1 = frame_to_sample(j.start, j.timeline), frame_to_sample(j.end, j.timeline)
-        return SoundFeed(self._mix, a0, a1)
+        render = self._mix()
+        if j.settings.loudness is not None:
+            if self.level is None:
+                self.say("Measuring loudness")
+                self.level = level.find(self._mix, j.timeline.sample_rate, a0, a1, j.settings.loudness, j.settings.peak, self.cancelled)
+                if self.level is None:
+                    raise ExportCancelled
+                quiet = self.level.before <= -70
+                self.say("" if quiet else f"Loudness {self.level.before:.1f} to {self.level.after:.1f} LUFS")
+            render = level.apply(self.level, level.bounded(render, a1), j.timeline.sample_rate, a0)
+        return SoundFeed(render, a0, a1)
 
-    def _mix(self, start: int, n: int) -> np.ndarray:
-        return self.mixer.render(self.project, self.tid, start, n)
+    def _mix(self) -> level.Render:
+        """The mix from a clean start, so that two passes give the same samples."""
+        self.mixer.reset()
+        return lambda start, n: self.mixer.render(self.project, self.tid, start, n)
 
     def _sound_frames(self, feed: SoundFeed, until: int | None) -> Iterator[av.AudioFrame]:
         j = self.job

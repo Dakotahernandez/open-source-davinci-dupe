@@ -377,3 +377,41 @@ def test_encoder_table_holds_together():
             for q in enc.QUALITIES:
                 with contextlib.suppress(IndexError):
                     assert all(isinstance(v, str) for v in enc.options_for(e, q).values())
+
+
+# ---------------------------------------------------------------- loudness
+
+
+@pytest.mark.parametrize("limited", [False, True])
+def test_loudness_target_is_met_without_clipping(limited):
+    from splicewell.audio.loudness import measure
+    from splicewell.export import level
+
+    rate = 48000
+    t = np.arange(rate * 6) / rate
+    x = np.sin(2 * np.pi * 220 * t) * (0.05 + 0.02 * np.sin(2 * np.pi * 0.7 * t))
+    if limited:
+        x[:: rate // 2] += 0.9  # sharp clicks far over the rest
+    x = np.repeat(x[:, None], 2, 1).astype(np.float32)
+    render = lambda s, n: x[s : s + n]  # noqa: E731
+    found = level.find(lambda: render, rate, 1000, len(x), -14.0, -1.0)
+    assert (found.ceiling is not None) == limited
+    run = level.apply(found, level.bounded(render, len(x)), rate, 1000)
+    out = np.concatenate([run(s, min(5000, len(x) - s)) for s in range(1000, len(x), 5000)])
+    assert len(out) == len(x) - 1000
+    r = measure(out, rate)
+    assert abs(r.integrated + 14) < 0.3 and r.true_peak <= -0.95
+    lag = np.argmax(np.correlate(out[40000:44000, 0], x[41000:44000, 0], "valid")) if not limited else 0
+    assert lag == 0
+
+
+def test_export_at_a_loudness(clips, tmp_path):
+    from splicewell.audio.loudness import measure
+
+    p, tid = project_with([clips["a"]], frames=48, width=320, height=180)
+    notes = []
+    out = tmp_path / "o.wav"
+    export(p, tid, ExportSettings(str(out), "wav", "", "pcm24", loudness=-20.0), message=notes.append)
+    _f, snd, rate = decode_file(out)
+    assert abs(measure(snd, rate).integrated + 20) < 0.3 and notes[0] == "Measuring loudness" and "-20.0 LUFS" in notes[1]
+    assert np.allclose(beep_times(snd, rate), [0.5, 1.0, 1.5], atol=0.004)

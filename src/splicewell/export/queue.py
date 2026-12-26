@@ -255,7 +255,7 @@ class RenderQueue(QObject):
             project = it.project
             if project is None:
                 project = it.project = project_from_data(json.loads((self._folder / it.snapshot).read_text("utf-8")))
-            mixer = Mixer(self._audio) if self._audio is not None else Mixer()
+            mixer = Mixer(self._audio)
             text = exporter.export(
                 project, it.timeline_id, it.settings, mixer=mixer, progress=lambda i, n: self._progress(it, i, n),
                 cancelled=self._cancelled, preview=lambda img, _f: self._picture.emit(it.id, img), message=lambda t: self._said.emit(it.id, t),
