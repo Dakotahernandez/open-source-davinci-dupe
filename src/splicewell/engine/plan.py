@@ -233,6 +233,31 @@ def _track_item(project, tl, track: Track, frame: int, use_proxies: bool, depth:
     return layer_plan(project, tl, track.clips[i], frame, use_proxies, depth)
 
 
+def _subtitles(tl: Timeline, frame: int) -> list[LayerPlan]:
+    """What the subtitle tracks draw, over everything else. Track.meta: "style" holds params of
+    title.subtitle, and "burn_in" False keeps a track for files only.
+
+    Tracks that look alike share one block of text, so two people speaking at once do not overprint.
+    """
+    d = registry.get("title.subtitle")
+    blocks: list[tuple[dict[str, Any], Clip, list[str]]] = []
+    for t in tl.tracks:
+        if t.kind != "subtitle" or t.muted or not t.meta.get("burn_in", True) or d is None:
+            continue
+        clip = next((c for c in t.clips if c.start <= frame < c.end), None)
+        if clip is None or not clip.enabled or not clip.text.strip():
+            continue
+        style = {k: evaluate(v, frame) for k, v in t.meta.get("style", {}).items() if d.param(k)}
+        for other, _c, words in blocks:
+            if other == style:
+                words.append(clip.text.strip())
+                break
+        else:
+            blocks.append((style, clip, [clip.text.strip()]))
+    return [LayerPlan(c.id, "generator", generator=FxPlan(d.id, d.defaults() | style | {"text": "\n".join(words)}),
+                      frame=frame - c.start, duration=c.duration) for style, c, words in blocks]
+
+
 def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool = False, depth: int = 0, angle: int = 0) -> FramePlan:
     """``angle`` 1 and up draws only that video track, for a multicam clip."""
     tl = project.timeline(timeline_id)
@@ -249,6 +274,7 @@ def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool
         item = _track_item(project, tl, t, frame, use_proxies, depth)
         if item is not None:
             items.append(item)
+    items += _subtitles(tl, frame)
     bg = tl.background if depth == 0 else (0.0, 0.0, 0.0, 0.0)
     return FramePlan(tl.width, tl.height, tl.fps, frame, tuple(items), grade_plan(tl.grade, frame), bg,
                      tl.start_timecode, tl.drop_frame)
