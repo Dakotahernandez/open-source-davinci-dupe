@@ -94,13 +94,18 @@ class EffectInstance:
     id: str = field(default_factory=new_id)
 
 
+GRADE_INPUT = "input"  # stands for the clip's own picture in GradeNode.inputs
+
+
 @dataclass(frozen=True, slots=True)
 class GradeNode:
     """A grading node: colour effects, limited by an optional matte.
 
-    ``inputs`` names the node ids feeding this one. Empty means the clip's own picture.
-    ``mix`` says how two or more inputs join: "serial" (one input), "parallel" (average of
-    the changes) or "layer" (later inputs over earlier ones through their mattes).
+    ``inputs`` names the node ids feeding this one, or ``GRADE_INPUT`` for the clip's own picture.
+    Empty means the node before it in the list, and the clip's picture for the first node.
+    ``mix`` says how two or more inputs join: "serial" (one input), "parallel" (the changes
+    each made to the picture they share, added up) or "layer" (later inputs over earlier ones
+    through their mattes).
     """
 
     id: str = field(default_factory=new_id)

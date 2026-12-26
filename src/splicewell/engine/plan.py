@@ -12,7 +12,17 @@ from typing import Any
 
 from ..effects import registry
 from ..model.params import evaluate
-from ..model.types import Clip, EffectInstance, Grade, Project, Timeline, Track, source_time
+from ..model.types import (
+    GRADE_INPUT,
+    Clip,
+    EffectInstance,
+    Grade,
+    GradeNode,
+    Project,
+    Timeline,
+    Track,
+    source_time,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +40,7 @@ class NodePlan:
     inputs: tuple[str, ...]
     mix: str
     opacity: float
+    base: str = GRADE_INPUT  # "parallel": the picture the inputs have in common, a node id or GRADE_INPUT
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,17 +114,40 @@ def fx_plans(effects: tuple[EffectInstance, ...], frame: float) -> tuple[FxPlan,
     return tuple(out)
 
 
+def _shared_input(nodes: dict[str, tuple[str, ...]], inputs: tuple[str, ...]) -> str:
+    """The last picture every one of ``inputs`` was made from. ``nodes`` maps earlier ids to their inputs."""
+    order = [GRADE_INPUT, *nodes]
+    common = None
+    for i in inputs:
+        seen, todo = {GRADE_INPUT}, [i]
+        while todo:
+            n = todo.pop()
+            if n not in seen and n in nodes:
+                seen.add(n)
+                todo.extend(nodes[n])
+        common = seen if common is None else common & seen
+    return max(common or {GRADE_INPUT}, key=order.index)
+
+
 def grade_plan(grade: Grade, frame: float) -> tuple[NodePlan, ...]:
     if not grade.enabled:
         return ()
-    nodes = []
+    nodes: list[NodePlan] = []
+    wires: dict[str, tuple[str, ...]] = {}
     for n in grade.nodes:
-        # A switched-off node still passes its input on, so later nodes keep their wiring.
+        inputs = _inputs(n, nodes)
+        base = _shared_input(wires, inputs) if n.mix == "parallel" else GRADE_INPUT
+        # A switched-off node passes its input on, and at opacity 0 a layer below it shows.
         nodes.append(NodePlan(
             n.id, fx_plans(n.effects, frame) if n.enabled else (), fx_plans(n.matte, frame) if n.enabled else (),
-            n.invert_matte, n.inputs, n.mix, n.opacity,
+            n.invert_matte, inputs, n.mix, n.opacity if n.enabled else 0.0, base,
         ))
+        wires[n.id] = inputs
     return tuple(nodes) if any(n.effects or n.mix != "serial" for n in nodes) else ()
+
+
+def _inputs(n: GradeNode, before: list[NodePlan]) -> tuple[str, ...]:
+    return n.inputs or ((before[-1].id,) if before else (GRADE_INPUT,))
 
 
 def _transform(clip: Clip, f: float) -> TransformPlan:

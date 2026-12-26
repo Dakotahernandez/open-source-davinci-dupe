@@ -8,6 +8,7 @@ import numpy as np
 
 from ..effects import registry
 from ..effects.registry import RenderContext
+from ..model.types import GRADE_INPUT
 from .plan import FramePlan, FxPlan, LayerPlan, NodePlan, TransformPlan, TransitionPlan
 
 
@@ -124,38 +125,34 @@ def run_effects(img, effects: tuple[FxPlan, ...], ctx: RenderContext) -> np.ndar
 
 
 def run_grade(img: np.ndarray, nodes: tuple[NodePlan, ...], ctx: RenderContext) -> np.ndarray:
-    if not nodes:
-        return img
-    done: dict[str, np.ndarray] = {}
-    mattes: dict[str, np.ndarray] = {}
-    prev = img
+    """Run the node graph. The last node is the result."""
+    done: dict[str, np.ndarray] = {GRADE_INPUT: img}
+    layers: dict[str, tuple[np.ndarray, np.ndarray | float]] = {}  # each node's picture before its matte, and the matte
+    out = img
     for n in nodes:
-        inputs = [done[i] for i in n.inputs if i in done]
-        if n.mix == "parallel" and len(inputs) > 1:
-            src = img + sum(i - img for i in inputs)
-        elif n.mix == "layer" and len(inputs) > 1:
-            src = inputs[0]
-            for nid, layer in zip(n.inputs[1:], inputs[1:], strict=False):
-                m = mattes.get(nid)
-                src = layer if m is None else src + (layer - src) * m[..., None]
-        else:
-            src = inputs[0] if inputs else (prev if not n.inputs else img)
-        out = run_effects(src, n.effects, ctx)
+        ids = [i for i in n.inputs if i in done] or [GRADE_INPUT]
+        src = done[ids[0]]
+        if n.mix == "parallel" and len(ids) > 1:
+            base = done.get(n.base, img)
+            src = base + sum(done[i] - base for i in ids)
+        elif n.mix == "layer":
+            for i in ids[1:]:
+                pic, m = layers.get(i, (img, 1.0))
+                src = src + (pic - src) * m
+        raw = run_effects(src, n.effects, ctx)
+        m: np.ndarray | float = n.opacity
         if n.matte:
-            m = np.ones(img.shape[:2], np.float32)
+            matte = np.ones(img.shape[:2], np.float32)
             for fx in n.matte:
                 d = registry.get(fx.type)
                 if d and d.cpu:
-                    m = m * d.cpu(src, fx.params, ctx)
-            if n.invert_matte:
-                m = 1 - m
-            mattes[n.id] = m
-            out = src + (out - src) * (m[..., None] * n.opacity)
-        elif n.opacity != 1:
-            out = src + (out - src) * n.opacity
+                    matte = matte * d.cpu(src, fx.params, ctx)
+            m = ((1 - matte if n.invert_matte else matte) * n.opacity)[..., None]
+        out = raw if n.opacity == 1 and not n.matte else src + (raw - src) * m
         out = out.astype(np.float32, copy=False)
-        done[n.id] = prev = out
-    return prev
+        done[n.id] = out
+        layers[n.id] = (raw, m)
+    return out
 
 
 class CpuRenderer:

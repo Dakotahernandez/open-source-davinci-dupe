@@ -10,6 +10,7 @@ from .params import (
     set_value,
 )
 from .types import (
+    GRADE_INPUT,
     AudioInfo,
     Bin,
     Clip,
@@ -35,7 +36,7 @@ from .types import (
 )
 
 __all__ = [
-    "Animated", "AudioInfo", "Bin", "Clip", "ClipAudio", "EffectInstance", "Grade", "GradeNode", "Keyframe",
+    "GRADE_INPUT", "Animated", "AudioInfo", "Bin", "Clip", "ClipAudio", "EffectInstance", "Grade", "GradeNode", "Keyframe",
     "Marker", "MediaItem", "Param", "Project", "Still", "Timeline", "Track", "Transform", "Transition",
     "VideoInfo", "evaluate", "is_animated", "map_params", "new_id", "new_project", "new_timeline",
     "remove_key", "replace_clip", "replace_track", "set_key", "set_value", "source_time",
