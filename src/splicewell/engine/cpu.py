@@ -165,6 +165,8 @@ class CpuRenderer:
         return RenderContext(
             w, h, w / plan.width, layer.frame if layer else plan.frame, plan.frame, plan.fps,
             layer.duration if layer else 1, seed=layer.seed if layer else 0,
+            source_time=float(layer.time) if layer else 0.0,
+            extra={"start_timecode": plan.start_timecode, "drop_frame": plan.drop_frame},
         )
 
     def layer(self, plan: FramePlan, l: LayerPlan, w: int, h: int, below: np.ndarray | None = None) -> np.ndarray | None:

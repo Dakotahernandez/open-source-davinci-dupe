@@ -73,7 +73,9 @@ class GpuPass:
 
 @dataclass(frozen=True, slots=True)
 class GpuEffect:
-    passes: tuple[GpuPass, ...]
+    # A plain tuple, or passes(params, ctx) -> tuple when their number, size or code depends on the
+    # values, such as a wide blur that works on a smaller picture. Keep the set of codes small: each is compiled once.
+    passes: tuple[GpuPass, ...] | Callable[[dict[str, Any], RenderContext], tuple[GpuPass, ...]]
     # Optional: python values computed per frame, e.g. curve lookup tables. Each becomes a
     # storage buffer read through tab_<name>(i) (1-D float32) in WGSL.
     tables: Callable[[dict[str, Any], RenderContext], dict[str, np.ndarray]] | None = None
@@ -117,6 +119,8 @@ class RenderContext:
     seed: int = 0
     # temporal effects: source_at(offset_in_frames) -> picture, same size as img
     source_at: Callable[[int], np.ndarray] | None = None
+    source_time: float = 0.0  # seconds into the source file, for media clips
+    # "start_timecode" (str) and "drop_frame" (bool) of the timeline, for burn-ins
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property

@@ -99,6 +99,8 @@ class FramePlan:
     items: tuple[LayerPlan | TransitionPlan, ...] = ()  # bottom to top
     grade: tuple[NodePlan, ...] = ()
     background: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+    start_timecode: str = "00:00:00:00"
+    drop_frame: bool = False
 
 
 def fx_plans(effects: tuple[EffectInstance, ...], frame: float) -> tuple[FxPlan, ...]:
@@ -222,7 +224,8 @@ def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool
         if item is not None:
             items.append(item)
     bg = tl.background if depth == 0 else (0.0, 0.0, 0.0, 0.0)
-    return FramePlan(tl.width, tl.height, tl.fps, frame, tuple(items), grade_plan(tl.grade, frame), bg)
+    return FramePlan(tl.width, tl.height, tl.fps, frame, tuple(items), grade_plan(tl.grade, frame), bg,
+                     tl.start_timecode, tl.drop_frame)
 
 
 __all__ = ["FramePlan", "FxPlan", "LayerPlan", "NodePlan", "TransformPlan", "TransitionPlan", "plan_frame", "layer_plan",
