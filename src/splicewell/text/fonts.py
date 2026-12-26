@@ -95,7 +95,6 @@ def make_font(family: str, px: int, weight: int = 400, italic: bool = False, tra
     f.setWeight(QFont.Weight(min(max(int(weight), 100), 900) // 100 * 100))
     f.setItalic(bool(italic))
     f.setHintingPreference(QFont.PreferNoHinting)
-    f.setStyleStrategy(QFont.PreferAntialias)
     if tracking:
         f.setLetterSpacing(QFont.AbsoluteSpacing, tracking * px / 1000)
     return f

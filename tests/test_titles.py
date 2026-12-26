@@ -126,8 +126,8 @@ def test_right_to_left_types_from_the_right():
 
 def test_emoji_has_colour():
     a = draw("title.text", text="🎬", size=400.0, shadow=0.0)
-    if a[..., 3].max() < 0.5:
-        pytest.skip("no colour emoji font here")
+    if "Noto Color Emoji" not in fonts.families():
+        pytest.skip("the usual colour emoji font is not here")
     solid = a[a[..., 3] > 0.9][:, :3]
     assert solid.std(0).max() > 0.05
 

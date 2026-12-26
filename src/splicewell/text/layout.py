@@ -11,11 +11,12 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import (
+    QFont,
     QFontMetricsF,
-    QGlyphRun,
     QPainterPath,
+    QRawFont,
     QTextLayout,
     QTextLine,
     QTextOption,
@@ -32,7 +33,7 @@ class Glyph:
     y: float  # baseline, from the block's first baseline
     advance: float
     path: QPainterPath | None  # outline at the glyph's own origin
-    run: QGlyphRun | None  # for glyphs without an outline, such as colour emoji
+    cluster: tuple[str, QFont] | None  # for glyphs without an outline, such as colour emoji: Qt draws the text itself
     line: int
     word: int
     char: int  # position in reading order
@@ -45,7 +46,7 @@ class Line:
     text: str
     glyphs: list[Glyph] = field(default_factory=list)
     path: QPainterPath = field(default_factory=QPainterPath)  # every outline of the line, joined
-    runs: list[Glyph] = field(default_factory=list)
+    pictures: list[Glyph] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -67,6 +68,7 @@ class Block:
         return self.cap + self.leading * max(len(self.lines) - 1, 0)
 
 
+_colour: dict[str, bool] = {}
 _local = threading.local()  # Qt's glyph objects belong to the thread that made them
 
 
@@ -130,10 +132,19 @@ def _layout(text, family, weight, italic, tracking, leading, wrap) -> Block:
             ln = tl.lineAt(i)
             s, n = ln.textStart(), ln.textLength()
             line = Line(len(lines) * leading * REF, max(ln.naturalTextWidth() - trail, 0.0), u16[s * 2 : (s + n) * 2].decode("utf-16-le", "replace").rstrip())
-            _glyphs(ln, line, len(lines), word_at, char_at, u16)
+            line.path.setFillRule(Qt.WindingFill)  # letters that touch must not cut holes in each other
+            _glyphs(tl, ln, line, len(lines), word_at, char_at, u16, font)
             lines.append(line)
     return Block(lines, max((ln.width for ln in lines), default=0.0), fm.capHeight() or fm.ascent() * 0.72, fm.ascent(),
                  fm.descent(), leading * REF, max(words, 1), max(chars, 1))
+
+
+def _has_colour(raw: QRawFont) -> bool:
+    """True for an emoji font. Asking one for outlines also spoils the pictures Qt takes from it later."""
+    name = raw.familyName()
+    if name not in _colour:
+        _colour[name] = any(raw.fontTable(t).size() for t in ("CBDT", "sbix", "COLR", "SVG "))
+    return _colour[name]
 
 
 def _joins(ch: str) -> bool:
@@ -143,28 +154,26 @@ def _joins(ch: str) -> bool:
     return unicodedata.combining(ch) != 0 or ch in "\u200d\ufe0f\ufe0e" or 0x1F3FB <= ord(ch) <= 0x1F3FF
 
 
-def _glyphs(ln: QTextLine, line: Line, row: int, word_at, char_at, u16) -> None:
+def _glyphs(tl: QTextLayout, ln: QTextLine, line: Line, row: int, word_at, char_at, u16, font: QFont) -> None:
     left, base = ln.x(), ln.y() + ln.ascent()
     for run in ln.glyphRuns():
         raw = run.rawFont()
         ids = run.glyphIndexes()
+        colour = _has_colour(raw)
         paths: dict[int, QPainterPath] = {}
         for gid, pos, adv in zip(ids, run.positions(), raw.advancesForGlyphIndexes(ids), strict=True):
             x, y = pos.x() - left, pos.y() - base
             at = min(max(ln.xToCursor(pos.x() + max(adv.x(), 1) / 2, QTextLine.CursorOnCharacter), 0), max(len(word_at) - 1, 0))
             if gid not in paths:
-                paths[gid] = raw.pathForGlyph(gid)
+                paths[gid] = QPainterPath() if colour else raw.pathForGlyph(gid)
             p = paths[gid]
             g = Glyph(x, line.y + y, adv.x(), p, None, row, word_at[at] if word_at else 0, char_at[at] if char_at else 0)
             if p.isEmpty():
                 if u16[at * 2 : at * 2 + 2].decode("utf-16-le", "replace").isspace():
                     continue
-                one = QGlyphRun()
-                one.setRawFont(raw)
-                one.setGlyphIndexes([gid])
-                one.setPositions([QPointF(0, 0)])
-                g.path, g.run = None, one
-                line.runs.append(g)
+                end = max(tl.nextCursorPosition(at), at + 1)
+                g.path, g.cluster = None, (u16[at * 2 : end * 2].decode("utf-16-le", "replace"), font)
+                line.pictures.append(g)
             else:
                 line.path.addPath(p.translated(x, y))
             line.glyphs.append(g)

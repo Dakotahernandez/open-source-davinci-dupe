@@ -419,13 +419,13 @@ LOWER = (("marker", "Marker"), ("slab", "Slab"), ("hairline", "Hairline"), ("pil
     text("role", "Role", "Boat builder, third generation"),
     choice("style", "Style", "marker", LOWER, "Look"),
     choice("side", "Side", "left", (("left", "Left"), ("right", "Right")), "Look"),
-    size("size", "Size", 58.0, "Look", 300),
+    size("size", "Size", 62.0, "Look", 300),
     font(group="Look"),
     colour("accent", "Accent", MARIGOLD),
     colour("color", "Text", PAPER),
     colour("plate", "Plate", INK),
     ParamDef("margin", "Margin", "point", (0.065, 0.12), 0, 0.5, 0.005, group=POS, tooltip="From the side and from the bottom, as a share of the frame"),
-    *timing(0.9, 0.6, "snappy"),
+    *timing(1.0, 0.6, "smooth"),
 ), "A name and a role in the lower part of the frame, in six styles", ("name", "interview", "strap"))
 def draw_lower(st: Stage, p, ph: Phase) -> None:
     u, style = st.u, p["style"]
@@ -966,7 +966,7 @@ def draw_timer(st: Stage, p, ph: Phase) -> None:
     half = max(w, lab.width * ls / REF if lab else 0) / 2 + padx
     top = cy - h / 2
     if p["plate"][3] > 0:
-        st.rect(cx - half, top - pady, cx + half, top + h + pady, p["plate"], px * 0.14)
+        st.rect(cx - half, top - pady, cx + half, top + h + pady, p["plate"])
         st.rect(cx - half, top - pady, cx - half + px * 0.07, top + h + pady, p["accent"])
     sh = None if p["plate"][3] > 0.4 else _sh(st)
     if lab:
@@ -1052,7 +1052,7 @@ def draw_quote(st: Stage, p, ph: Phase) -> None:
     colour("color", "Text", PAPER),
     colour("accent", "Accent", MARIGOLD),
     colour("back", "Background", INK),
-    *timing(1.0, 0.6, "snappy"),
+    *timing(1.1, 0.6, "smooth"),
 ), "A full card that opens a chapter. Make the background clear to lay it over a picture", ("section", "intro"))
 def draw_chapter(st: Stage, p, ph: Phase) -> None:
     u, style = st.u, p["style"]

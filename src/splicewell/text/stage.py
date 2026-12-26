@@ -204,9 +204,11 @@ def paint_block(q: QPainter, block: Block, x, y, size, color, align="left", stro
                     q.strokePath(ln.path, pen)
                 else:
                     q.fillPath(ln.path, fill)
-                    for g in ln.runs:
+                    for g in ln.pictures:
                         q.setOpacity(fill.alphaF())
-                        q.drawGlyphRun(QPointF(g.x, g.y - ln.y), g.run)
+                        q.setPen(fill)
+                        q.setFont(g.cluster[1])
+                        q.drawText(QPointF(g.x, g.y - ln.y), g.cluster[0])
                 continue
             for g in ln.glyphs:
                 m = unit(g)
@@ -222,7 +224,8 @@ def paint_block(q: QPainter, block: Block, x, y, size, color, align="left", stro
                     if not outline:
                         q.setOpacity(min(m.alpha, 1.0) * fill.alphaF())
                         q.setPen(fill)
-                        q.drawGlyphRun(QPointF(0, 0), g.run)
+                        q.setFont(g.cluster[1])
+                        q.drawText(QPointF(0, 0), g.cluster[0])
                 elif outline:
                     q.strokePath(g.path, pen)
                 else:
