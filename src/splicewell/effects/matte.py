@@ -190,7 +190,7 @@ fn matte(uv: vec2f, px: vec2i) -> f32 { return in_range(luma(load(px).rgb), p.lo
 # ---------------------------------------------------------------- shapes
 
 SHAPES = (("ellipse", "Ellipse"), ("rectangle", "Rectangle"), ("gradient", "Gradient"), ("polygon", "Straight lines"), ("bezier", "Curved line"))
-CURVE_STEPS = 12
+CURVE_STEPS = 24
 BLOCK = 16
 
 

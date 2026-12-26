@@ -12,6 +12,7 @@ from PySide6.QtGui import QFont, QFontDatabase, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QLineEdit,
     QPlainTextEdit,
@@ -267,6 +268,29 @@ class PointField(QWidget):
     @property
     def busy(self) -> bool:
         return all(f.busy for f in self.fields)
+
+
+class WheelField(QWidget):
+    """The four numbers of a colour wheel: red, green, blue, and one for all three."""
+
+    edited = Signal(object, bool)
+    nudged = Signal(object, bool)
+    reset_requested = Signal()
+    NAMES = ("R", "G", "B", "All")
+
+    def __init__(self, value=(0.0, 0.0, 0.0, 0.0), lo=None, hi=None, step: float = 0.01, parent: QWidget | None = None):
+        super().__init__(parent)
+        lay = QGridLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.fields = [NumberField(value[i], lo, hi, step, prefix=n) for i, n in enumerate(self.NAMES)]
+        for i, f in enumerate(self.fields):
+            lay.addWidget(f, i // 2, i % 2)
+            f.edited.connect(lambda _v, done: self.edited.emit(self.value(), done))
+            f.nudged.connect(lambda d, done, i=i: self.nudged.emit(tuple(d if k == i else 0.0 for k in range(4)), done))
+            f.reset_requested.connect(self.reset_requested)
+
+    value, set_value, set_mixed, busy = PointField.value, PointField.set_value, PointField.set_mixed, PointField.busy
 
 
 class FileField(QWidget):

@@ -19,7 +19,8 @@ from typing import Any
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter, sobel
 
-from ..model.params import Animated, Keyframe
+from ..model.params import Animated, Keyframe, Param
+from ..model.types import Clip, Project, Timeline, source_time
 from . import ops
 
 F = np.float32
@@ -337,6 +338,30 @@ def track_point(get: Callable[[int], np.ndarray], frames: Iterable[int], point: 
     return out.get("center", Animated(())), t
 
 
+def clip_pictures(project: Project, timeline: Timeline, clip: Clip, source, size: tuple[int, int] = (960, 540)) -> Callable[[int], np.ndarray]:
+    """The ``get`` for a media clip: its own picture, before effects and grade, at a frame counted from the
+    clip's start. ``source`` is a ``media.reader.MediaSource`` or anything with its ``picture``."""
+    item = project.media_item(clip.media_id)
+    if item is None or item.video is None:
+        raise ValueError("Only clips with a picture file can be tracked.")
+
+    def get(frame: int) -> np.ndarray:
+        img = source.picture(item.path, item.kind, source_time(clip, frame, timeline.fps), size)
+        if img is None:
+            raise ValueError(f"{item.name} could not be read at frame {frame}.")
+        return img
+
+    return get
+
+
+def merge_keys(old: Param, new: Animated) -> Animated:
+    """``old`` with the frames that ``new`` covers replaced by it. Keys outside stay."""
+    if not new.keys or not isinstance(old, Animated):
+        return new
+    a, b = new.keys[0].frame, new.keys[-1].frame
+    return Animated(tuple(sorted((*(k for k in old.keys if not a <= k.frame <= b), *new.keys), key=lambda k: k.frame)))
+
+
 def smooth_keys(a: Animated, amount: float) -> Animated:
     """Take shake out of tracked keys. ``amount`` is the width of the average in frames, ends stay where they are."""
     if amount <= 0 or len(a.keys) < 3:
@@ -354,4 +379,4 @@ def smooth_keys(a: Animated, amount: float) -> Animated:
     return Animated(tuple(out))
 
 
-__all__ = ["Move", "Track", "corners", "follow", "smooth_keys", "to_gray", "track_point", "track_shape"]
+__all__ = ["Move", "Track", "clip_pictures", "corners", "follow", "merge_keys", "smooth_keys", "to_gray", "track_point", "track_shape"]

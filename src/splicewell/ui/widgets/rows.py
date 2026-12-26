@@ -22,12 +22,21 @@ from ..theme import color
 from . import glyphs  # noqa: F401
 from .binding import Binding, CallBinding, PathBinding, sync_for
 from .color import ColorField
-from .fields import BoolField, ChoiceField, CurveField, FileField, FontField, PointField, TextField
+from .fields import (
+    BoolField,
+    ChoiceField,
+    CurveField,
+    FileField,
+    FontField,
+    PointField,
+    TextField,
+    WheelField,
+)
 from .number import FIELD_H, NumberField, SliderField
 from .paths import find_owner, get_path
 
 LABEL_W = 104
-KEYABLE = ("float", "int", "color", "point")  # kinds with values in between
+KEYABLE = ("float", "int", "color", "wheel", "point")  # kinds with values in between
 _serial = count()
 
 
@@ -63,6 +72,8 @@ def make_field(d: ParamDef, soft: tuple[float, float] | None = None, slider: boo
         return ChoiceField(d.choices, d.default)
     if k == "color":
         return ColorField(d.default, alpha=len(d.default) > 3)
+    if k == "wheel":
+        return WheelField(d.default, d.min, d.max, d.step)
     if k == "point":
         return PointField(d.default, d.min, d.max, d.step, d.unit, factor=display_factor(d))
     if k == "text":
@@ -218,7 +229,7 @@ class RowBase(QWidget):
         self.refresh()
 
     def _tall(self) -> bool:
-        return any(d.kind in ("text", "curve") for d, _b in self.parts)
+        return any(d.kind in ("text", "curve", "wheel") for d, _b in self.parts)
 
     def _build(self, soft, slider) -> None:
         for i, (d, _b) in enumerate(self.parts):
@@ -351,7 +362,7 @@ class RowBase(QWidget):
             if mixed:
                 f.set_mixed(True)
             else:
-                if isinstance(f, (NumberField, SliderField, PointField, BoolField, ColorField, CurveField)):
+                if isinstance(f, (NumberField, SliderField, PointField, WheelField, BoolField, ColorField, CurveField)):
                     f.set_mixed(False)
                 f.set_value(v)
 

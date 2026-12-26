@@ -160,7 +160,7 @@ def test_percent_and_integer_display():
 
 def test_every_param_kind_has_a_field(qtbot):
     for k, d in (("float", 0.0), ("int", 1), ("bool", True), ("choice", "a"), ("color", (0.0, 0.0, 0.0, 1.0)), ("point", (0.5, 0.5)),
-                 ("text", "Hi"), ("file", ""), ("font", ""), ("curve", ((0.0, 0.0), (1.0, 1.0)))):
+                 ("wheel", (0.1, 0.0, 0.0, 0.2)), ("text", "Hi"), ("file", ""), ("font", ""), ("curve", ((0.0, 0.0), (1.0, 1.0)))):
         f = make_field(ParamDef("p", "P", k, d, choices=(("a", "A"), ("b", "B"))))
         show(qtbot, f)
         f.set_value(d)
@@ -342,6 +342,21 @@ def test_effect_editor(qtbot):
     assert s.timeline.find_clip("c0")[1].effects[0].params == {}
     s.update_clip("swap", "c0", lambda c: replace(c, effects=()))
     assert not e.rows, "the editor empties when its effect is removed"
+
+
+def test_every_effect_can_be_edited(qtbot):
+    from splicewell.effects import registry
+
+    s = make_session()
+    e = EffectEditor(s, "c0", ("effects", "e0"))
+    show(qtbot, e)
+    for d in registry.all_effects():
+        s.update_clip("swap", "c0", lambda c, d=d: replace(c, effects=(replace(c.effects[0], type=d.id, params={}),)))
+        assert len(e.rows) == sum(p.kind != "data" for p in d.params), d.id
+    s.update_clip("swap", "c0", lambda c: replace(c, effects=(replace(c.effects[0], type="color.cdl", params={}),)))
+    e.rows["slope"].fields[0].fields[1].edited.emit(1.0, False)
+    e.rows["slope"]._nudged(0, (0.0, 0.25, 0.0, 0.0), True)
+    assert s.timeline.find_clip("c0")[1].effects[0].params["slope"] == (1.0, 1.25, 1.0, 1.0)
 
 
 def test_animated_colour_survives_a_round_trip():

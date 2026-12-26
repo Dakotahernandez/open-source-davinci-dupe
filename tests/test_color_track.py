@@ -93,3 +93,33 @@ def test_smoothing_keeps_ends_and_straight_lines():
     rough = Animated(tuple(Keyframe(i, i + (-1.0) ** i) for i in range(20)))
     v = np.array([k.value for k in track.smooth_keys(rough, 2).keys])
     assert v[0] == 1 and np.abs(np.diff(v[4:-4], 2)).max() < 0.2
+
+
+def test_merge_keeps_keys_outside():
+    old = Animated(tuple(Keyframe(i, float(i)) for i in (0, 10, 20, 30)))
+    new = Animated((Keyframe(8, 1.0), Keyframe(20, 2.0)))
+    assert [(k.frame, k.value) for k in track.merge_keys(old, new).keys] == [(0, 0.0), (8, 1.0), (20, 2.0), (30, 30.0)]
+    assert track.merge_keys(5.0, new) is new
+
+
+def test_reads_a_real_clip(tmp_path):
+    """From an encoded file, through the clip's in point, to keys in clip frames."""
+    import av
+
+    from helpers import project_with
+    from splicewell.media.reader import MediaSource
+
+    path = tmp_path / "m.mp4"
+    with av.open(str(path), "w") as c:
+        v = c.add_stream("libx264", rate=24, options={"crf": "14", "preset": "veryfast"})
+        v.width, v.height, v.pix_fmt = W, H, "yuv420p"
+        for f in range(16):
+            g = (np.clip(frame(f), 0, 1) * 255).astype(np.uint8)
+            c.mux(v.encode(av.VideoFrame.from_ndarray(np.repeat(g[..., None], 3, -1), "rgb24")))
+        c.mux(v.encode(None))
+    p, tid = project_with([path], 10)
+    tl = p.timeline(tid)
+    clip = tl.video_tracks()[0].clips[0]
+    get = track.clip_pictures(p, tl, clip, MediaSource())
+    keys, t = track.track_shape(get, range(10), SHAPE)
+    assert t.lost_at is None and (errors(keys, t) < (0.8, 0.015, 0.8)).all()
