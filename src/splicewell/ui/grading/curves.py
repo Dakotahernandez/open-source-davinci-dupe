@@ -8,7 +8,7 @@ from __future__ import annotations
 import colorsys
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -27,6 +27,7 @@ from ..icons import icon
 from ..theme import color
 from ..widgets import BoolField, ChoiceField, KeyNav, NumberField
 from . import graph
+from .bits import keeps_key
 from .picker import picker_for
 from .target import GradeTarget
 
@@ -272,9 +273,7 @@ class CurveCanvas(QWidget):
         self.update()
 
     def event(self, e) -> bool:
-        if e.type() == QEvent.ShortcutOverride and self.index >= 0 and e.key() in (
-            Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Delete, Qt.Key_Backspace
-        ):
+        if self.index >= 0 and keeps_key(e, Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Delete, Qt.Key_Backspace):
             e.accept()
             return True
         return super().event(e)

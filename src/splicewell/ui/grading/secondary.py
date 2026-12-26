@@ -6,7 +6,7 @@ import colorsys
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -25,7 +25,7 @@ from ..icons import icon
 from ..theme import color
 from ..widgets import KeyNav
 from .auto import auto_for
-from .bits import KeyList, tool_button
+from .bits import KeyList, keeps_key, tool_button
 from .fields import FieldGrid
 from .matteview import MODES, view_for
 from .target import GradeTarget
@@ -242,7 +242,7 @@ class RangeBar(QWidget):
             self._emit(dict(zip(SPANS[self.kind], (0.0, 1.0, 0.05, 0.05), strict=True)), True)
 
     def event(self, e) -> bool:
-        if e.type() == QEvent.ShortcutOverride and e.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Delete):
+        if keeps_key(e, Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Delete):
             e.accept()
             return True
         return super().event(e)
@@ -589,8 +589,12 @@ class Shapes(QWidget):
 
     def _tracking(self) -> None:
         job = self.auto.tracking
-        self.track.setVisible(job is None)
-        self.halt.setVisible(job is not None)
+        on, off = (self.track, self.halt) if job is None else (self.halt, self.track)
+        held = off.hasFocus()
+        on.show()
+        if held:  # else the focus would go on to the delete button
+            on.setFocus()
+        off.hide()
         if job is not None:
             self.halt.setText("Stopping" if job.cancelled else f"Stop, {round(100 * (job.progress or 0))}%")
 

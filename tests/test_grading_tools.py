@@ -320,3 +320,18 @@ def test_lut_browser(tools, qtbot, tmp_path):
     qtbot.waitUntil(w.amount.isEnabled, timeout=2000)
     w.search.setText("zzz")
     assert all(w.list.item(i).isHidden() for i in range(2))
+
+
+def test_controls_leave_alt_and_arrows_to_the_window(tools):
+    """Alt+Down goes to the next clip, also while a wheel or a curve point has the keyboard."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    wheel = tools.rows["wheels"].boxes[0].wheel
+    bar = secondary.RangeBar("hue", "Hue")
+    for w in (wheel, bar):
+        for mods, keeps in ((Qt.NoModifier, True), (Qt.ShiftModifier, True), (Qt.AltModifier, False), (Qt.ControlModifier, False)):
+            e = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Down, mods)
+            e.ignore()
+            QCoreApplication.sendEvent(w, e)
+            assert e.isAccepted() is keeps, (w, mods)

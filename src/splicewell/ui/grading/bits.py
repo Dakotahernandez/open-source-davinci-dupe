@@ -14,6 +14,12 @@ from ..theme import color
 PIC = Qt.UserRole + 1  # the item data that holds a tile's picture
 
 
+def keeps_key(e: QEvent, *keys: int) -> bool:
+    """True when a widget should take one of ``keys`` ahead of the window's shortcuts. With Ctrl or Alt
+    held it is a command, such as Alt+Down for the next clip, so then it goes to the window."""
+    return e.type() == QEvent.ShortcutOverride and e.key() in keys and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+
+
 def tool_button(glyph: str, tip: str, fn=None, checkable: bool = False) -> QToolButton:
     b = QToolButton(checkable=checkable)
     b.setIcon(icon(glyph, 18))
