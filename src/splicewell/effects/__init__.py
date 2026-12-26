@@ -8,5 +8,6 @@ BUILTIN: tuple[str, ...] = (
     "splicewell.effects.color_curves",
     "splicewell.effects.color_lut",
     "splicewell.effects.color_tools",
+    "splicewell.effects.color_space",
     "splicewell.effects.matte",
 )

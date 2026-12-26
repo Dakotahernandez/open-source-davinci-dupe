@@ -79,7 +79,6 @@ def rgb_to_rgb(src: str, dst: str) -> Array:
 # ---------------------------------------------------------------- transfer functions
 
 LN10 = log(10.0)
-_F = np.float32
 
 
 def _log10(x: Array, floor: float = 1e-10) -> Array:
@@ -87,7 +86,7 @@ def _log10(x: Array, floor: float = 1e-10) -> Array:
 
 
 def _pow10(x: Array) -> Array:
-    return np.exp(np.clip(x, -38, 38) * LN10)
+    return np.exp(np.clip(x, -30, 15) * LN10)
 
 
 @dataclass(frozen=True)
@@ -202,7 +201,7 @@ def _logc4_enc(x):
 
 
 def _logc4_dec(y):
-    return np.where(y >= 0, (np.exp2(np.clip(14 * (y - _C4C) / _C4B + 6, -60, 60)) - 64) / _C4A, y * _C4S + _C4T)
+    return np.where(y >= 0, (np.exp2(np.clip(14 * (y - _C4C) / _C4B + 6, -60, 50)) - 64) / _C4A, y * _C4S + _C4T)
 
 
 def _log3g10_enc(x):
@@ -262,7 +261,7 @@ def _hlg_oetf(e):
 
 
 def _hlg_inv(y):
-    return np.where(y <= 0.5, np.sign(y) * y * y / 3, (np.exp(np.minimum((y - _HC) / _HA, 80)) + _HB) / 12)
+    return np.where(y <= 0.5, np.sign(y) * y * y / 3, (np.exp(np.minimum((y - _HC) / _HA, 40)) + _HB) / 12)
 
 
 HLG_WHITE = float(_hlg_inv(np.float64(0.75)))  # 0.26496
@@ -273,7 +272,7 @@ def _acescct_enc(x):
 
 
 def _acescct_dec(y):
-    return np.where(y <= 0.155251141552511, (y - 0.0729055341958355) / 10.5402377416545, np.exp2(np.minimum(y * 17.52 - 9.72, 60)))
+    return np.where(y <= 0.155251141552511, (y - 0.0729055341958355) / 10.5402377416545, np.exp2(np.minimum(y * 17.52 - 9.72, 50)))
 
 
 def _acescc_enc(x):
@@ -282,7 +281,7 @@ def _acescc_enc(x):
 
 
 def _acescc_dec(y):
-    lin = np.exp2(np.minimum(y * 17.52 - 9.72, 60))
+    lin = np.exp2(np.minimum(y * 17.52 - 9.72, 50))
     return np.where(y <= (9.72 - 15) / 17.52, (lin - 2.0**-16) * 2, lin)
 
 
@@ -323,6 +322,50 @@ def encode(name: str, x) -> Array:
 def decode(name: str, y) -> Array:
     y = np.asarray(y)
     return np.asarray(TRANSFERS[name].decode(y)).astype(y.dtype if y.dtype.kind == "f" else float, copy=False)
+
+
+# ---------------------------------------------------------------- fitting a large range into a small one
+
+
+def gamut_limits(src: str, dst: str) -> np.ndarray:
+    """How far outside ``dst`` the pure colours of ``src`` lie: for each channel, the largest
+    distance from grey, where 1 is the edge of the gamut."""
+    pure = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1]], float) @ rgb_to_rgb(src, dst).T
+    top = pure.max(1, keepdims=True)
+    return np.max(np.where(top > 1e-6, (top - pure) / np.maximum(top, 1e-6), 0), 0)
+
+
+GAMUT_THRESHOLD, GAMUT_POWER = 0.8, 1.2
+
+
+def gamut_scales(limits: np.ndarray) -> np.ndarray:
+    """The curve's scale for each channel so that its limit lands on 1. 0 means that nothing sticks out."""
+    t, p = GAMUT_THRESHOLD, GAMUT_POWER
+    l = np.maximum(limits, 1.0001)
+    s = (l - t) / (((1 - t) / (l - t)) ** -p - 1) ** (1 / p)
+    return np.where(limits > 1.001, s, 0.0)
+
+
+def compress_gamut(rgb: Array, scales: np.ndarray) -> Array:
+    """Pull colours outside the gamut back in, along the line to grey. The method of the ACES reference
+    gamut compression. Colours less than 80% of the way to the edge do not move."""
+    top = rgb.max(-1, keepdims=True)
+    d = (top - rgb) / np.maximum(top, 1e-6)
+    s = scales.astype(rgb.dtype)
+    n = np.maximum(d - GAMUT_THRESHOLD, 0) / np.maximum(s, 1e-6)
+    c = GAMUT_THRESHOLD + s * n / (1 + n**GAMUT_POWER) ** (1 / GAMUT_POWER)
+    return np.where((d > GAMUT_THRESHOLD) & (s > 0) & (top > 1e-6), top - c * top, rgb)
+
+
+TONE_KNEE = 0.5
+
+
+def tone_curve(x: Array, white: float) -> Array:
+    """Linear light up to half of white, then a bend that puts ``white`` at 1, and holds."""
+    span = 1 - TONE_KNEE
+    top = max((white - TONE_KNEE) / span, 1.0)
+    t = np.clip((x - TONE_KNEE) / span, 0, top)
+    return np.where(x > TONE_KNEE, TONE_KNEE + span * t * (1 + t / (top * top)) / (1 + t), x)
 
 
 def convert(rgb: Array, src: tuple[str, str], dst: tuple[str, str]) -> Array:
