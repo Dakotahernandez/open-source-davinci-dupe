@@ -31,6 +31,11 @@ DEFAULTS: dict[str, Any] = {
     "playback.quality": "auto",  # "auto" "full" "half" "quarter"
     "playback.cache_mb": 1024,
     "playback.hardware_decoding": True,
+    "timeline.snapping": True,
+    "timeline.linked": True,  # picture and sound are selected together
+    "timeline.follow": "page",  # "page" "smooth" "off": what the timeline does while playing
+    "timeline.transition": "transition.dissolve",  # what Add transition uses
+    "timeline.transition_seconds": 1.0,
     "audio.device": "",  # "" follows the system
     "appearance.ui_scale": 100,  # percent, read once at start
     "keys": {},  # command id -> shortcut text, only where it differs from the default
@@ -46,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
 }
 LIMITS = {
     "autosave.seconds": (10, 3600), "autosave.backups": (1, 200), "playback.cache_mb": (128, 65536),
-    "appearance.ui_scale": (75, 250),
+    "appearance.ui_scale": (75, 250), "timeline.transition_seconds": (0.04, 10.0),
 }
 
 

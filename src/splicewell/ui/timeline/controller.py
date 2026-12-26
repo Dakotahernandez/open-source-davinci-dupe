@@ -9,6 +9,7 @@ from fractions import Fraction
 
 from PySide6.QtCore import QObject, Signal
 
+from ...effects import registry
 from ...model import ops
 from ...model.types import (
     Clip,
@@ -37,7 +38,9 @@ class TimelineController(QObject):
         self.clipboard = None
         self.source_id = ""  # media last opened in the source viewer
         self.gap: tuple[str, int, int] | None = None  # a selected empty space: track, first and last frame
-        self.follow = "page"  # "page" | "smooth" | "off"
+        self.follow = self.pref("timeline.follow", "page")  # "page" | "smooth" | "off"
+        session.snapping = self.pref("timeline.snapping", True)
+        session.linked_selection = self.pref("timeline.linked", True)
         self._targets: dict[tuple[str, str], str] = {}  # (timeline id, kind) -> track id
         # Asked before the first clip goes on an empty timeline: timeline fields to change to fit it, or None.
         self.match_first: Callable[[list], dict | None] | None = None
@@ -47,6 +50,19 @@ class TimelineController(QObject):
         session.timeline_changed.connect(lambda _i: self.set_gap(None))
 
     # ---- small helpers
+    def pref(self, key: str, default):
+        settings = getattr(self.services, "settings", None)
+        return default if settings is None else settings[key]
+
+    def set_pref(self, key: str, value) -> None:
+        settings = getattr(self.services, "settings", None)
+        if settings is not None:
+            settings.set(key, value)
+
+    @property
+    def transition_frames(self) -> int:
+        return max(2, round(self.pref("timeline.transition_seconds", 1.0) * self.tl.fps)) if self.tl else 24
+
     @property
     def tl(self) -> Timeline | None:
         return self.session.timeline
@@ -539,11 +555,13 @@ class TimelineController(QObject):
             self.say("These clips have no spare footage at the cut, so the edge frames are held during the transition")
         return ops.add_transition(tl, a.id if a else "", b.id if b else "", type_id, d, "center" if a and b else ("end" if a else "start"))
 
-    def add_default_transition(self, type_id: str = "transition.dissolve") -> None:
+    def add_default_transition(self) -> None:
         tl = self.tl
         if tl is None:
             return
-        want = self.second
+        want, type_id = self.transition_frames, self.pref("timeline.transition", "transition.dissolve")
+        if registry.get(type_id) is None:
+            type_id = "transition.dissolve"
         sel = {c.id for c in self.clips()}
         jobs: list[tuple[str, str]] = []
         if sel:
@@ -577,14 +595,12 @@ class TimelineController(QObject):
 
     def drop_effect(self, type_id: str, track: Track | None, frame: int, reach: float) -> bool:
         """Put an effect where it was dropped: on the clip there, on the nearest cut, or as a new clip."""
-        from ...effects import registry
-
         d = registry.get(type_id)
         if d is None or track is None or track.locked:
             return False
         if d.category == "transition":
             cut = self.cut_near(frame, [track], reach)
-            return bool(cut) and self.edit("Add transition", lambda tl: self.put_transition(tl, type_id, cut[1], cut[2], self.second))
+            return bool(cut) and self.edit("Add transition", lambda tl: self.put_transition(tl, type_id, cut[1], cut[2], self.transition_frames))
         if d.category in ("generator", "title"):
             if track.kind != "video":
                 return False
@@ -811,6 +827,7 @@ class TimelineController(QObject):
 
     def set_follow(self, mode: str) -> None:
         self.follow = mode
+        self.set_pref("timeline.follow", mode)
         self.follow_changed.emit()
 
 

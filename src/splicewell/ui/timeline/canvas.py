@@ -911,7 +911,7 @@ class TimelineCanvas(QWidget):
             if cut is None or t.kind == "subtitle":
                 d["tip"] = ["Drop it on a cut"]
                 return False
-            at, n = (cut[2].start if cut[2] else cut[1].end), self.ctrl.fit_transition(self.session.timeline, cut[1], cut[2], self.ctrl.second)[0]
+            at, n = (cut[2].start if cut[2] else cut[1].end), self.ctrl.fit_transition(self.session.timeline, cut[1], cut[2], self.ctrl.transition_frames)[0]
             a, b = (n // 2 if cut[1] and cut[2] else n if cut[1] else 0), 0
             b = n - a
             d["boxes"], d["frame"] = [(y, row.h, at - a, at + b, True)], at

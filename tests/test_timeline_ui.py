@@ -693,3 +693,25 @@ def test_random_drags_never_break_the_timeline(qtbot, seed):
     while d.undo_depth() > depth:
         d.s.undo()
     assert d.s.project == first
+
+
+def test_modes_and_default_transition_are_remembered(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("SPLICEWELL_HOME", str(tmp_path))
+    from splicewell.config import Settings
+
+    sv = FakeServices()
+    sv.settings = Settings()
+    d = Driver(qtbot, services=sv)
+    d.do("timeline.snap")
+    d.s.set_playhead(50)
+    d.do("clip.transition")
+    tr = d.tl.video_tracks()[0].transitions[0]
+    d.w.commands._set_length(tr, 12)
+    d.w.commands._default_transition(d.tl.video_tracks()[0].transitions[0])
+    sv2 = FakeServices()
+    sv2.settings = sv.settings
+    d = Driver(qtbot, services=sv2)
+    assert not d.s.snapping and not sv2.actions["timeline.snap"].isChecked()
+    d.s.set_playhead(50)
+    d.do("clip.transition")
+    assert d.tl.video_tracks()[0].transitions[0].duration == 12

@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPixmap
 from PySide6.QtWidgets import QInputDialog, QMenu
 
+from ...effects import registry
 from ...model import ops
 from ..icons import icon
 from ..theme import TAGS, color
@@ -98,7 +99,7 @@ class Commands(QObject):
         for id_, label, d, key in (("left", "Nudge left", -1, ","), ("right", "Nudge right", 1, "."),
                                    ("left_more", "Nudge left 5 frames", -5, "Shift+,"), ("right_more", "Nudge right 5 frames", 5, "Shift+.")):
             add(f"clip.nudge_{id_}", label, lambda d=d: c.nudge(d), key, "Clip", "nudge", sel)
-        add("clip.transition", "Add transition", c.add_default_transition, "Ctrl+T", "Clip", "change", any_, tip="A cross dissolve on the selected clips, or at the cut near the playhead")
+        add("clip.transition", "Add transition", c.add_default_transition, "Ctrl+T", "Clip", "change", any_, tip="On the selected clips, or at the cut near the playhead")
         add("clip.speed", "Speed...", self.speed, "Ctrl+R", "Clip", "change", sel)
         add("clip.freeze", "Freeze frame", c.freeze_frame, "Shift+R", "Clip", "change", any_, tip="Holds the picture at the playhead for two seconds")
         add("clip.extend", "Extend to playhead", c.extend, "E", "Clip", "cut", sel, tip="Brings the nearest edge of the selected clip to the playhead")
@@ -206,11 +207,13 @@ class Commands(QObject):
 
     def _snap(self) -> None:
         self.session.snapping = not self.session.snapping
+        self.ctrl.set_pref("timeline.snapping", self.session.snapping)
         self.session.status.emit("Snapping on" if self.session.snapping else "Snapping off")
         self.sync()
 
     def _linked(self) -> None:
         self.session.linked_selection = not self.session.linked_selection
+        self.ctrl.set_pref("timeline.linked", self.session.linked_selection)
         self.session.status.emit("Linked selection on" if self.session.linked_selection else "Linked selection off")
         self.sync()
 
@@ -376,8 +379,6 @@ class Commands(QObject):
                           "timeline.remove_empty", None, "timeline.settings")
 
     def _transition_menu(self, h: Hit) -> QMenu:
-        from ...effects import registry
-
         c, tr = self.ctrl, h.trans
         menu = QMenu(self.panel)
         kinds = menu.addMenu("Change to")
@@ -389,9 +390,17 @@ class Commands(QObject):
         s = c.second
         for text, n in (("Quarter second", s // 4), ("Half second", s // 2), ("1 second", s), ("2 seconds", s * 2)):
             length.addAction(text, lambda n=n: self._set_length(tr, max(1, n)))
+        a = menu.addAction("Use for Add transition", lambda: self._default_transition(tr))
+        a.setCheckable(True)
+        a.setChecked(c.pref("timeline.transition", "transition.dissolve") == tr.type and c.transition_frames == tr.duration)
         menu.addSeparator()
         menu.addAction("Delete transition", lambda: c.edit("Delete transition", lambda tl: ops.remove_transitions(tl, {tr.id})))
         return menu
+
+    def _default_transition(self, tr) -> None:
+        self.ctrl.set_pref("timeline.transition", tr.type)
+        self.ctrl.set_pref("timeline.transition_seconds", round(float(tr.duration / self.session.timeline.fps), 4))
+        self.ctrl.say("Add transition now uses this kind and length")
 
     def _set_length(self, tr, n: int) -> None:
         tl = self.session.timeline
