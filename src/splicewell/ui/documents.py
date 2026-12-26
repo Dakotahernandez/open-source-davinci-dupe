@@ -172,6 +172,8 @@ class Documents(QObject):
         self.session.open_project(project, path, dirty=dirty)
         if path:
             self.add_recent(path)
+            if not poster_path(path).exists():
+                self._poster(project, path)
         self.opened.emit()
 
     def _open_failed(self, path: str, e: store.ProjectError) -> None:
@@ -300,6 +302,9 @@ class Documents(QObject):
         self.settings.remember_folder("open", path)
         self.add_recent(path)
         self.session.status.emit(f"Saved {Path(path).name}")
+        self._poster(project, path)
+
+    def _poster(self, project: Project, path: str) -> None:
         tl, frame = self.session.timeline_id, self.session.playhead
         self.services.jobs.run("Project picture", lambda _j: write_poster(project, tl, frame, poster_path(path)),
                                lambda _r: self.recent_changed.emit(), lambda m: log.info("no poster: %s", m), quiet=True)

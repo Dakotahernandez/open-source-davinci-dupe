@@ -63,6 +63,7 @@ class Notices(QWidget):
             if n.text == text:  # the same trouble again: count it, do not pile up
                 n.count += 1
                 n.label.setText(f"{text} ({n.count} times)")
+                self._place()
                 return
         while len(self.items) >= KEEP:
             self.drop(self.items[0])
@@ -84,9 +85,11 @@ class Notices(QWidget):
         if self.items:
             host = self.parentWidget()
             w = min(WIDTH, host.width() - 24)
-            self.setFixedWidth(w)
-            self.lay.activate()
-            h = self.lay.heightForWidth(w) if self.lay.hasHeightForWidth() else self.sizeHint().height()
+            h = -6
+            for n in self.items:
+                n.setFixedWidth(w)
+                n.setFixedHeight(max(36, n.layout().totalHeightForWidth(w)))
+                h += n.height() + 6
             self.setGeometry(host.width() - w - 12, host.height() - h - self.below - 8, w, h)
             self.raise_()
 

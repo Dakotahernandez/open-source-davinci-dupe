@@ -1,3 +1,4 @@
+import importlib
 import re
 from pathlib import Path
 
@@ -15,7 +16,8 @@ def test_every_icon_draws_inside_the_grid(qtbot):
 
 def test_icons_the_panels_ask_for_exist():
     root = Path(splicewell.__file__).parent / "ui"
-    from splicewell.ui import widgets  # noqa: F401 (adds a few)
+    for f in root.rglob("glyphs.py"):  # panels may add to the shared set
+        importlib.import_module("splicewell.ui." + ".".join(f.relative_to(root).with_suffix("").parts))
 
     asked = {m for f in root.rglob("*.py") for m in re.findall(r"""\b(?:icon|pixmap)\(\s*["']([a-z_]+)["']""", f.read_text("utf-8"))}
     assert asked <= set(icons.ICONS), asked - set(icons.ICONS)

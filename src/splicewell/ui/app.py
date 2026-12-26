@@ -36,11 +36,8 @@ class SplicewellApp(QApplication):
     def run(self) -> int:
         self.window = MainWindow()
         self.guard = CrashGuard(self.window)
-        self.window.show()
         args = [a for a in self.arguments()[1:] if a.lower().endswith(PROJECT_SUFFIX)]
-        path = self._ask_open or (args[0] if args else "")
-        if path:
-            self.window.documents.open(path)
+        self.window.begin(self._ask_open or (args[0] if args else ""))
         return self.exec()
 
 

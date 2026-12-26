@@ -9,8 +9,8 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -32,8 +32,10 @@ from .jobs_view import JobsButton
 from .menus import MenuBuilder
 from .notices import Notices
 from .pages import PAGES, PANELS, PageSpec
+from .palette import Palette
 from .services import Services
 from .session import EditorSession
+from .welcome.screen import Welcome
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,7 @@ class MainWindow(QMainWindow):
         self._slots: dict[tuple[str, str], tuple[QVBoxLayout, QTabWidget]] = {}
         self._outer: dict[str, QSplitter] = {}
         self._closing = False
+        self._page = ""
         self.setAcceptDrops(True)
         self.resize(1600, 950)
 
@@ -75,8 +78,11 @@ class MainWindow(QMainWindow):
                 self._pages[page.id] = w
                 self.stack.addWidget(w)
                 self._add_page_button(page)
+        self.welcome = Welcome(self.documents)
+        self.stack.addWidget(self.welcome)
         self.setCentralWidget(self.stack)
         self._build_status()
+        self.palette = Palette(self, self.services.actions, self.settings)
         self._default_layout = {pid: self._layout_of(pid) for pid in self._pages}
         self._commands()
 
@@ -94,6 +100,9 @@ class MainWindow(QMainWindow):
         s.timeline_changed.connect(lambda _t: self._timeline_info())
         s.project_changed.connect(lambda _a, _b: self._timeline_info())
         self.documents.recent_changed.connect(self._title)
+        self.documents.opened.connect(self.leave_welcome)
+        self.documents.closed.connect(self.show_welcome)
+        self.welcome.dismissed.connect(self.leave_welcome)
         self._title()
         self._timeline_info()
         if self._pages:
@@ -117,9 +126,11 @@ class MainWindow(QMainWindow):
         else:
             lay.addWidget(self.menu_bar)
         lay.addStretch(1)
-        self._page_box = QHBoxLayout()
+        self._page_bar = QWidget()
+        self._page_box = QHBoxLayout(self._page_bar)
+        self._page_box.setContentsMargins(0, 0, 0, 0)
         self._page_box.setSpacing(2)
-        lay.addLayout(self._page_box)
+        lay.addWidget(self._page_bar)
         lay.addStretch(1)
         self._group = QButtonGroup(self)
         self.page_buttons: dict[str, QPushButton] = {}
@@ -190,16 +201,27 @@ class MainWindow(QMainWindow):
     # ---- commands
     def _commands(self) -> None:
         a, d, s = self.services.actions, self.documents, self.session
-        a.add("file.new", "New project", lambda: d.new(), "Ctrl+N", "File", "new")
+        a.add("file.new", "New project...", self.new_project, "Ctrl+N", "File", "new")
         a.add("file.open", "Open project...", d.open_dialog, "Ctrl+O", "File", "open")
         self.menus.add_submenu("File", "file.open", "Open recent", self._fill_recent)
         a.add("file.save", "Save", lambda: d.save(), "Ctrl+S", "File", "save")
         a.add("file.save_as", "Save as...", lambda: d.save_as(), "Ctrl+Shift+S", "File", "save")
         a.add("file.save_copy", "Save a copy...", d.save_copy, "", "File", "save")
+        have = lambda: bool(s.project.media)  # noqa: E731
+        a.add("file.versions", "Earlier versions...", lambda: self._dialog("versions", "VersionsDialog", d), "", "File", "project",
+              enabled=lambda: bool(s.path))
+        a.add("file.relink", "Find missing media...", lambda: self._dialog("relink", "RelinkDialog", s, self.services),
+              "", "File", "project", enabled=have)
+        a.add("file.archive", "Collect project and media...", self._archive, "", "File", "project", enabled=have)
+        a.add("file.project_settings", "Project settings...",
+              lambda: self._dialog("project_settings", "ProjectSettingsDialog", s, self.services), "", "File", "project")
+        a.add("file.welcome", "Welcome screen", self.show_welcome, "", "File", "close")
         a.add("file.close", "Close project", d.close_project, "Ctrl+Shift+W", "File", "close")
         a.add("file.quit", "Quit", self.close, "Ctrl+Q", "File", "quit")
         a.add("edit.undo", "Undo", s.undo, "Ctrl+Z", "Edit", "undo", enabled=self._undo_state)
         a.add("edit.redo", "Redo", s.redo, "Ctrl+Shift+Z", "Edit", "undo", enabled=self._redo_state)
+        a.add("edit.search_commands", "Search commands...", self.palette.open, "Ctrl+K", "Edit", "find")
+        a.add("edit.settings", "Settings...", self.show_settings, "Ctrl+,", "Edit", "settings")
         for i, pid in enumerate(self._pages, 1):
             title = next(p.title for p in PAGES if p.id == pid)
             a.add(f"view.page_{pid}", f"{title} page", lambda pid=pid: self.show_page(pid), f"Shift+{i}", "View", "pages",
@@ -208,8 +230,43 @@ class MainWindow(QMainWindow):
               checked=self.isFullScreen)
         a.add("view.reset_layout", "Reset layout of this page", lambda: self.reset_layout(self.page), "", "View", "layout")
         a.add("view.reset_layouts", "Reset layout of every page", self.reset_layout, "", "View", "layout")
+        a.add("help.shortcuts", "Keyboard shortcuts...", lambda: self.show_settings("Keyboard"), "", "Help", "learn")
+        a.add("help.copy_info", "Copy diagnostic info", self._copy_info, "", "Help", "diagnostics")
+        a.add("help.show_log", "Show the log", self._show_log, "", "Help", "diagnostics")
+        a.add("help.about", f"About {APP_NAME}", lambda: self._dialog("about", "AboutDialog"), "", "Help", "about")
         a.changed.connect(self._adopt)
         self._adopt()
+
+    def _dialog(self, module: str, cls: str, *args, **kw) -> None:
+        """Dialogs load when first used, which keeps the start quick."""
+        getattr(importlib.import_module(f"splicewell.ui.dialogs.{module}"), cls)(*args, parent=self, **kw).exec()
+
+    def new_project(self) -> None:
+        from .dialogs.new_project import NewProjectDialog
+
+        dlg = NewProjectDialog(self)
+        if dlg.exec():
+            name, kw = dlg.form.values()
+            self.documents.new(name, **kw)
+
+    def show_settings(self, page: str = "") -> None:
+        from .settings.dialog import SettingsDialog
+
+        SettingsDialog(self.services, self, page).exec()
+
+    def _archive(self) -> None:
+        self._dialog("archive", "ArchiveDialog", self.session, self.services, name=self.documents.title)
+
+    def _copy_info(self) -> None:
+        from .crash import diagnostics
+
+        QGuiApplication.clipboard().setText(diagnostics(self.services))
+        self.services.notify("Copied. Paste it into your bug report. Have a look at it first, since the log can name files.", "info")
+
+    def _show_log(self) -> None:
+        from .crash import log_path
+
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_path().parent)))
 
     def _undo_state(self) -> bool:
         t = self.session.undo_label()
@@ -272,7 +329,8 @@ class MainWindow(QMainWindow):
         def done(n: int) -> None:
             if n and project.id == self.session.project.id:
                 self.services.notify(f"{n} media file{'s are' if n > 1 else ' is'} missing. Clips that use "
-                                     f"{'them' if n > 1 else 'it'} show nothing until {'they are' if n > 1 else 'it is'} found.")
+                                     f"{'them' if n > 1 else 'it'} show nothing until {'they are' if n > 1 else 'it is'} found.",
+                                     "warn", "Find...", lambda: self.services.actions.trigger("file.relink"))
 
         self.services.jobs.run("Looking for media", lambda _j: sum(not media_exists(m.path) for m in project.media),
                                done, lambda _m: None, quiet=True, own_thread=True)
@@ -291,7 +349,19 @@ class MainWindow(QMainWindow):
 
     @property
     def page(self) -> str:
-        return next((k for k, w in self._pages.items() if w is self.stack.currentWidget()), "")
+        """The page on screen, or the one behind the welcome screen."""
+        return self._page
+
+    def show_welcome(self) -> None:
+        if self.services.player is not None:
+            self.services.player.pause()
+        self.stack.setCurrentWidget(self.welcome)
+        self._page_bar.hide()
+        self.info.hide()
+
+    def leave_welcome(self) -> None:
+        if self.stack.currentWidget() is self.welcome:
+            self.show_page(self._page)
 
     def show_page(self, page_id: str) -> None:
         if page_id not in self._pages:
@@ -306,7 +376,10 @@ class MainWindow(QMainWindow):
                 elif w.parentWidget() is not layout.parentWidget():
                     layout.addWidget(w)
                     w.show()
+        self._page = page_id
         self.stack.setCurrentWidget(self._pages[page_id])
+        self._page_bar.show()
+        self.info.show()
         self.page_buttons[page_id].setChecked(True)
         self._refresh_soon()
 
@@ -361,6 +434,18 @@ class MainWindow(QMainWindow):
 
     def toggle_fullscreen(self) -> None:
         self.setWindowState(self.windowState() ^ Qt.WindowFullScreen)
+
+    # ---- start
+    def begin(self, path: str = "") -> None:
+        """Show the window: with the project the person asked for, else the welcome screen."""
+        lost = self.documents.lost()
+        if not path and (lost or self.settings["general.show_welcome"]):
+            self.show_welcome()
+        self.show()
+        if path:
+            self.documents.open(path)
+            if any(x.path != path for x in lost):
+                self.services.notify("There is unsaved work from an earlier session.", "warn", "Show it", self.show_welcome)
 
     # ---- files dropped on the window
     def dragEnterEvent(self, e) -> None:

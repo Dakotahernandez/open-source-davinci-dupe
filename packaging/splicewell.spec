@@ -56,6 +56,7 @@ a = Analysis(  # noqa: F821
         *collect_data_files("splicewell"),
         *collect_data_files("wgpu", includes=["resources/*.h", "resources/*.idl"]),
         (str(BUILD / "licenses"), "licenses"),
+        (str(ROOT / "docs" / "THIRD_PARTY.md"), "docs"),  # the About box shows it
     ],
     hiddenimports=hidden,
     excludes=[

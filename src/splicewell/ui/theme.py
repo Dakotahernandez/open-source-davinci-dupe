@@ -32,6 +32,7 @@ STYLE = f"""
 * {{ font-size: {FONT_PX}px; }}
 QWidget {{ background: {C['panel']}; color: {C['text']}; }}
 QMainWindow, QMainWindow > QWidget {{ background: {C['bg']}; }}
+QDialog, QMainWindow > QDialog, QMainWindow > QMessageBox {{ background: {C['panel']}; }}
 QMainWindow::separator, QSplitter::handle {{ background: {C['bg']}; width: 4px; height: 4px; }}
 QLabel {{ background: transparent; }}
 QLabel[role="dim"] {{ color: {C['text_dim']}; }}
@@ -51,8 +52,13 @@ QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{ background:
 QComboBox QAbstractItemView {{ background: {C['raised']}; border: 1px solid {C['line']}; selection-background-color: {C['accent_dim']}; }}
 QAbstractItemView {{ background: {C['panel']}; border: none; outline: none; }}
 QAbstractItemView::item:selected {{ background: {C['accent_dim']}; color: {C['text']}; }}
+QTreeView::item, QListWidget::item {{ padding: 3px 4px; }}
+#sections {{ background: transparent; }}
+#sections::item {{ padding: 6px 10px; border-radius: {RADIUS}px; }}
 QHeaderView::section {{ background: {C['raised']}; border: none; border-right: 1px solid {C['line']}; padding: 4px 6px; }}
-QMenuBar, QMenu {{ background: {C['raised']}; }}
+QMenuBar {{ background: transparent; }}
+QMenuBar::item {{ background: transparent; padding: 6px 8px; border-radius: {RADIUS}px; }}
+QMenu {{ background: {C['raised']}; }}
 QMenu {{ border: 1px solid {C['line']}; padding: 4px; }}
 QMenu::item {{ padding: 5px 24px 5px 12px; border-radius: 3px; }}
 QMenu::item:selected, QMenuBar::item:selected {{ background: {C['accent_dim']}; }}
@@ -72,10 +78,34 @@ QSlider::sub-page:horizontal {{ background: {C['accent']}; }}
 QSlider::handle:horizontal {{ background: {C['text']}; width: 10px; margin: -4px 0; border-radius: 5px; }}
 QProgressBar {{ background: {C['field']}; border: 1px solid {C['line']}; border-radius: {RADIUS}px; text-align: center; }}
 QProgressBar::chunk {{ background: {C['accent']}; }}
+QCheckBox, QRadioButton {{ background: transparent; spacing: 6px; }}
 QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {C['text_faint']}; border-radius: 3px; background: {C['field']}; }}
 QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}
 QStatusBar {{ background: {C['bg']}; color: {C['text_dim']}; }}
+QStatusBar::item {{ border: none; }}
+QStatusBar QLabel {{ padding: 0 4px; }}
+#header {{ background: {C['bg']}; min-height: 32px; }}
+#header > QWidget {{ background: transparent; }}
+QPushButton[role="page"] {{ background: transparent; border: 1px solid transparent; color: {C['text_dim']}; padding: 4px 16px; font-weight: 600; }}
+QPushButton[role="page"]:hover {{ color: {C['text']}; background: {C['panel']}; }}
+QPushButton[role="page"]:checked {{ color: {C['text']}; background: {C['raised']}; border-color: {C['line']}; }}
+QComboBox::drop-down {{ border: none; width: 20px; }}
 """
+
+
+def _glyphs() -> str:
+    """Style sheets take pictures only from files, so the tick and the arrow are drawn into the cache."""
+    from ..config import cache_dir
+    from .icons import pixmap
+
+    folder = cache_dir() / "theme"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, ink in (("check", C["accent_text"]), ("chevron_down", C["text_dim"])):
+        for ratio, end in ((1.0, ""), (2.0, "@2x")):
+            pixmap(name, 14, ink, ratio).save(str(folder / f"{name}{end}.png"))
+    at = folder.as_posix()
+    return (f'QCheckBox::indicator:checked {{ image: url("{at}/check.png"); }}'
+            f'QComboBox::down-arrow {{ image: url("{at}/chevron_down.png"); width: 14px; height: 14px; }}')
 
 
 def install(app) -> None:
@@ -88,4 +118,8 @@ def install(app) -> None:
                        (QPalette.ToolTipText, "text"), (QPalette.AlternateBase, "raised")):
         pal.setColor(role, color(name))
     app.setPalette(pal)
-    app.setStyleSheet(STYLE)
+    try:
+        extra = _glyphs()
+    except OSError:  # no place to write: Qt's own arrow, and a plain filled box
+        extra = ""
+    app.setStyleSheet(STYLE + extra)
