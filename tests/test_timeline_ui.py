@@ -835,3 +835,11 @@ def test_first_drop_starts_at_zero(qtbot):
     d.s.set_playhead(0)
     _drop(d, mime, d.at(300))
     assert d.spans()[-1][0] > 250, "only the first one does"
+
+
+def test_a_mixed_lot_suggests_its_most_used_format(qtbot, monkeypatch):
+    lot = (item("wide", 6, Fraction(60), (3840, 2160)), item("a", 20, Fraction(30)), item("b", 10, Fraction(30)))
+    d = Driver(qtbot, replace(new_project(), media=lot))
+    monkeypatch.setattr(timeline_panel.MatchDialog, "exec", lambda _s: True)
+    got = d.w._match_first(lot)
+    assert (got["width"], got["height"], got["fps"]) == (1920, 1080, 30)
