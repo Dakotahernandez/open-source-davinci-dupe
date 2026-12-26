@@ -29,6 +29,7 @@ def main() -> int:
     ap.add_argument("--project", type=Path, help="a .splicewell file to open first")
     ap.add_argument("--size", default="1600x950")
     ap.add_argument("--frame", type=int, default=0, help="where to put the playhead")
+    ap.add_argument("--grade-frame", type=int, help="where to put it on the Grade page")
     ap.add_argument("--wait", type=float, default=1.0, help="seconds to wait on each page")
     a = ap.parse_args()
 
@@ -46,14 +47,15 @@ def main() -> int:
         w.session.open_project(store.load(a.project), str(a.project))
     w.resize(*(int(x) for x in a.size.split("x")))
     w.show()
-    w.session.set_playhead(a.frame)
-    clip = w.session.current_clip()
-    if clip:
-        w.session.set_selection({clip.id})
     a.out.mkdir(parents=True, exist_ok=True)
     pages = list(w.page_buttons) or ["window"]
     for page in pages:
         w.show_page(page)
+        w.session.set_selection(())
+        w.session.set_playhead(a.grade_frame if page == "grade" and a.grade_frame is not None else a.frame)
+        clip = w.session.current_clip()
+        if clip and page == "edit":
+            w.session.set_selection({clip.id})
         settle(app, a.wait)
         path = a.out / f"{page}.png"
         w.grab().save(str(path))

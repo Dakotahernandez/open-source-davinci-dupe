@@ -167,7 +167,7 @@ def ambience(name):
         out = 0.22 * noise(n, 3, 150, 3500) * (0.35 + 0.65 * (0.5 + 0.5 * np.sin(t * TAU / 3.6)) ** 2)
     else:
         out = 0.05 * np.sin(TAU * 110 * t) * (0.5 + 0.5 * np.sin(t * TAU / 4)) + 0.03 * noise(n, 4, 300, 1200)
-    return np.stack([out, np.roll(out, 180)], 1)
+    return np.stack([out, np.roll(out, 180)], 1) * 2.2
 
 
 def music(seconds):
@@ -197,7 +197,7 @@ def music(seconds):
         add(chord[0] - 24, at, 2.0, 0.13, 0.5, 1.4)
     out = out[:n]
     out[-RATE:] *= np.linspace(1, 0, RATE)[:, None]
-    return np.tanh(out * 1.1)
+    return out / np.abs(out).max() * 0.75
 
 
 # ---------------------------------------------------------------- files
