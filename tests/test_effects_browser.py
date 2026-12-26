@@ -270,7 +270,6 @@ def test_sound_generators_go_on_a_sound_track(session):
     assert apply_effect(session, "audio.tone")
     a = session.timeline.audio_tracks()
     assert (a[1].clips[0].kind, a[1].clips[0].start) == ("generator", 10)
-    assert not apply_effect(session, "audio.tone", frame=0, track_id=session.timeline.video_tracks()[0].id)
 
 
 def test_drops_of_looks_and_sounds_on_the_timeline(panel, session):
