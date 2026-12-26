@@ -338,3 +338,20 @@ def test_old_helper_project_still_mixes(clips):
     p, tid = project_with([clips["a"], clips["b"]])
     x = Mixer().render(p, tid, 0, 2 * R)
     assert np.allclose(beep_times(x, R), [0.5, 1.5], atol=0.003)
+
+
+@pytest.mark.slow
+def test_eight_tracks_run_ten_times_faster_than_real_time(sounds):
+    import time
+
+    p, tid = one(sounds["noise"], [dict(duration=96)], audio=8)
+    tl = p.timeline(tid)
+    c = tl.audio_tracks()[0].clips[0]
+    for t in tl.audio_tracks():
+        effects = (fx("audio.eq", lc_on=True, ls_gain=2.0, b1_gain=3.0, b2_gain=-3.0, b3_gain=2.0, hs_gain=2.0), fx("audio.compressor"))
+        tl = replace_track(tl, replace(t, clips=(replace(c, id=new_id()),), effects=effects))
+    p, m = p.with_timeline(tl), Mixer()
+    m.render(p, tid, 0, R // 2)
+    t0 = time.process_time()
+    m.render(p, tid, R // 2, 3 * R)
+    assert 3 / (time.process_time() - t0) > 10

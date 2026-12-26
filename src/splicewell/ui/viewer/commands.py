@@ -72,5 +72,7 @@ class Meter(QObject):
         meters = getattr(self.mixer, "meters", None)
         if callable(meters):
             meters = meters()
-        m = meters.get("master") if meters and self.player.playing else None
-        return (float(m[0]), float(m[1])) if m else None
+        if not self.player.playing:
+            return None
+        m = meters.get("master") if meters else None
+        return (float(m[0]), float(m[1])) if m else (0.0, 0.0)  # the first sound is still being made

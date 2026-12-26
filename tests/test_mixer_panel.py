@@ -260,3 +260,34 @@ def test_unknown_and_locked(desk, qtbot):
     a = m.strips[tid]
     assert a.rows[0].name == "audio.gone" and not a.fader.isEnabled()
     m.open_effect(tid, track(s, 0).effects[0].id).close()
+
+
+def test_track_names_pan_law_and_automation(desk, qtbot):
+    s, v = desk
+    m = MixerPanel(s, v)
+    qtbot.addWidget(m)
+    m.show()
+    a = m.strips[track(s, 0).id]
+    a.title.begin()
+    a.title._edit.setText("Voice")
+    a.title._done()
+    assert track(s, 0).name == "Voice" == a.title.name
+    m.set_pan_law(-3.0)
+    assert s.project.settings["audio.pan_law"] == -3.0
+    s.edit_timeline("x", lambda tl: replace_track(tl, replace(track(s, 0), gain_db=Animated((Keyframe(0, 0.0), Keyframe(40, -8.0))))))
+    s.set_playhead(20)
+    assert a.fader.value == pytest.approx(-4, abs=0.01), "the fader rides its automation"
+    a._clear_automation()
+    assert track(s, 0).gain_db == pytest.approx(-4)
+
+
+def test_live_loudness_listens_while_playing(desk, qtbot):
+    s, v = desk
+    p = LoudnessPanel(s, v)
+    qtbot.addWidget(p)
+    p.show()
+    v.player.play(1.0)
+    qtbot.waitUntil(lambda: p.live is not None and p.live.reading().seconds > 0.4, timeout=8000)
+    assert "Since play started" in p.source.text() or p._timer.isActive()
+    v.player.pause()
+    assert not v.mixer.listeners and p._shown.history.shape[1] == 2
