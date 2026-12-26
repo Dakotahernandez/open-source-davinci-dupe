@@ -14,15 +14,15 @@ that nobody has yet sat at a computer of that kind and used it for an edit.
 * Titles, generators, picture effects and transitions. Each is drawn both by the processor and on the graphics card, and the
   two are compared.
 * Grading with nodes, wheels, curves, LUTs, colour range and shape mattes, and scopes.
-* A mixer with effects, fades, keyframes, loudness measuring and normalising. The sound stays on the picture to within
-  a few samples from start to end.
+* A mixer with effects, fades, keyframes, loudness measuring and normalising. In exported files, sound lands within
+  a hundredth of a second of where it belongs.
 * Export to MP4, MOV, MKV, MXF, WebM, GIF, WebP, picture sequences and sound files, with a queue, and from a terminal.
 * Saving, earlier versions, recovery after a crash, finding moved media, and collecting a project into one folder.
 * Reading and writing EDL, FCPXML and OpenTimelineIO for other programs, and SRT and VTT subtitles.
 
 ## Works, with limits
 
-* **Large projects.** Tests use generated timelines with hundreds of clips. Nobody has yet cut a long film with it.
+* **Large projects.** Tests use generated timelines with a few hundred clips. Nobody has yet cut a long film with it.
 * **Playback speed.** Two or three layers of 1080p should play smoothly on ordinary graphics. 4K with many effects will drop
   frames. Lower the viewer's quality or make proxies.
 * **HDR and camera colour.** HDR and camera log footage can be read and brought into Rec.709. The timeline itself is Rec.709, and
