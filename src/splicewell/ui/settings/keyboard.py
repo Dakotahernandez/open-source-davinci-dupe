@@ -176,7 +176,9 @@ class KeyboardPage(QWidget):
             some = False
             for k in range(top.childCount()):
                 it = top.child(k)
-                hay = f"{top.text(0)} {it.text(0)} {it.text(1)}".lower()
+                # On a Mac the list shows symbols. Let people type the names of the keys too.
+                keys = self.actions_[it.data(0, Qt.UserRole)].shortcut().toString(QKeySequence.PortableText)
+                hay = f"{top.text(0)} {it.text(0)} {it.text(1)} {keys} {keys.replace('Ctrl', 'Cmd')}".lower()
                 hit = all(w in hay for w in words)
                 it.setHidden(not hit)
                 some |= hit
