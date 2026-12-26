@@ -26,7 +26,7 @@ from .fields import BoolField, ChoiceField, CurveField, FileField, FontField, Po
 from .number import FIELD_H, NumberField, SliderField
 from .paths import find_owner, get_path
 
-LABEL_W = 96
+LABEL_W = 104
 KEYABLE = ("float", "int", "color", "point")  # kinds with values in between
 _serial = count()
 
@@ -44,7 +44,7 @@ def _same(a: Any, b: Any) -> bool:
 
 def display_factor(d: ParamDef) -> float:
     """100 for a 0..1 amount that is shown as a percentage."""
-    return 100.0 if d.unit == "%" and d.kind == "float" and d.max <= 10 and d.step <= 0.05 else 1.0
+    return 100.0 if d.unit == "%" and d.kind in ("float", "point") and d.step <= 0.05 else 1.0
 
 
 def make_field(d: ParamDef, soft: tuple[float, float] | None = None, slider: bool | None = None) -> QWidget:
@@ -64,8 +64,7 @@ def make_field(d: ParamDef, soft: tuple[float, float] | None = None, slider: boo
     if k == "color":
         return ColorField(d.default, alpha=len(d.default) > 3)
     if k == "point":
-        # Points are often fractions of the frame, where the plain 0..1 limits still allow a little outside.
-        return PointField(d.default, d.min, d.max, d.step, d.unit if d.unit != "%" else "%", factor=100.0 if d.unit == "%" and d.max <= 10 else 1.0)
+        return PointField(d.default, d.min, d.max, d.step, d.unit, factor=display_factor(d))
     if k == "text":
         return TextField(d.default, lines=3)
     if k == "file":
@@ -162,11 +161,18 @@ class RowBase(QWidget):
     changed = Signal()
 
     def __init__(self, session, label: str, parts: Sequence[tuple[ParamDef, Binding]], keyable: bool = True, tooltip: str = "",
-                 parent: QWidget | None = None, soft: tuple[float, float] | None = None, slider: bool | None = None):
+                 parent: QWidget | None = None, soft: tuple[float, float] | None = None, slider: bool | None = None,
+                 make: Callable[[ParamDef], QWidget] | None = None, resettable: bool = True):
+        """``make`` builds the field when the one for the param's kind does not fit. A name or a length
+        has no default worth going back to: pass ``resettable=False``."""
         super().__init__(parent)
+        self._make, self._resettable = make, resettable
         self.session, self.parts = session, list(parts)
         self.label_text = label
         self.keyable = keyable and all(d.animatable and d.kind in KEYABLE for d, _b in parts)
+        for _d, b in self.parts:
+            if isinstance(b, PathBinding) and not b.label:
+                b.label = label
         self._merge = ""
         self._animated = False
         self._shown: Any = None
@@ -174,7 +180,7 @@ class RowBase(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
         self.label = _Label(label)
-        tip = "\n".join(t for t in (label if len(label) > 14 else "", tooltip, "Double-click to reset") if t)
+        tip = "\n".join(t for t in (label if len(label) > 14 else "", tooltip, "Double-click to reset" if resettable else "") if t)
         self.label.setToolTip(tip)
         lay.addWidget(self.label)
         self.fields: list[QWidget] = []
@@ -216,7 +222,7 @@ class RowBase(QWidget):
 
     def _build(self, soft, slider) -> None:
         for i, (d, _b) in enumerate(self.parts):
-            f = make_field(d, soft, slider)
+            f = self._make(d) if self._make else make_field(d, soft, slider)
             self._attach(i, f)
             self._add_field(f)
 
@@ -269,6 +275,8 @@ class RowBase(QWidget):
         self._write([i], add, self._name(), done)
 
     def reset(self) -> None:
+        if not self._resettable:
+            return
         self._write(range(len(self.parts)), lambda i, _p, _f: self.parts[i][0].default, f"Reset {self.label_text.lower()}", True)
         self.refresh()
 
@@ -333,7 +341,7 @@ class RowBase(QWidget):
         self._shown = full
         if self.isEnabled() != on:
             self.setEnabled(on)
-        self.reset_button.setVisible(differs and on)
+        self.reset_button.setVisible(differs and on and self._resettable)
         self._show(state)
 
     def _show(self, state) -> None:
@@ -353,12 +361,14 @@ class RowBase(QWidget):
 
     def contextMenuEvent(self, e) -> None:
         m = QMenu(self)
-        m.addAction("Reset", self.reset)
-        if self.keyable:
+        if self._resettable:
+            m.addAction("Reset", self.reset)
             m.addSeparator()
+        if self.keyable:
             m.addAction("Remove this keyframe" if self.keys.here else "Add a keyframe here", self.toggle_key)
             m.addAction("Remove all keyframes", self.clear_keys).setEnabled(self.keys.animated)
-        m.exec(e.globalPos())
+        if m.actions():
+            m.exec(e.globalPos())
         m.deleteLater()
 
 
@@ -384,10 +394,10 @@ class PairRow(RowBase):
     """Two numbers with one keyframe button, such as a position. ``linkable`` adds a lock that keeps their ratio."""
 
     def __init__(self, session, label: str, parts: Sequence[tuple[ParamDef, Binding]], prefixes=("X", "Y"), linkable: bool = False,
-                 keyable: bool = True, tooltip: str = "", parent: QWidget | None = None):
+                 keyable: bool = True, tooltip: str = "", parent: QWidget | None = None, resettable: bool = True):
         self.prefixes, self.link = prefixes, None
         self._linkable = linkable
-        super().__init__(session, label, parts, keyable, tooltip, parent)
+        super().__init__(session, label, parts, keyable, tooltip, parent, resettable=resettable)
         if self.link is not None:
             self.link.setChecked(all(_same(self.fields[0].value(), f.value()) for f in self.fields))
 
@@ -490,7 +500,8 @@ class EffectEditor(QWidget):
                 group = p.group
                 if group:
                     head = QLabel(group)
-                    head.setStyleSheet(f"color: {color('text_dim').name()}; font-weight: 600; padding-top: {8 if self.rows else 0}px;")
+                    head.setProperty("role", "heading")
+                    head.setContentsMargins(0, 10 if self.rows else 0, 0, 2)
                     self._lay.addWidget(head)
             row = ParamRow(self.session, p, PathBinding(self.session, self._ids, (*self.path, p.id), p.label))
             row.changed.connect(self.changed)

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..icons import icon
+from ..icons import icon, pixmap
 from ..theme import RADIUS, color
 from . import glyphs  # noqa: F401
 from .number import FIELD_H, NumberField
@@ -76,6 +76,20 @@ class ChoiceField(QComboBox):
 
     def wheelEvent(self, e) -> None:
         super().wheelEvent(e) if self.hasFocus() else e.ignore()
+
+    def paintEvent(self, _e) -> None:
+        q = QPainter(self)
+        q.setRenderHint(QPainter.Antialiasing)
+        on, r = self.isEnabled(), QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        q.setPen(color("focus" if self.hasFocus() else "text_faint" if self.underMouse() and on else "line"))
+        q.setBrush(color("field"))
+        q.drawRoundedRect(r, RADIUS, RADIUS)
+        q.drawPixmap(self.width() - 21, (self.height() - 14) // 2, pixmap("chevron_down", 14, color("text_dim" if on else "text_faint").name()))
+        mixed = self.currentIndex() < 0
+        q.setPen(color("text_faint" if not on else "text_dim" if mixed else "text"))
+        text = self.placeholderText() if mixed else self.currentText()
+        room = r.adjusted(7, 0, -24, 0)
+        q.drawText(room, Qt.AlignVCenter | Qt.AlignLeft, q.fontMetrics().elidedText(text, Qt.ElideRight, int(room.width())))
 
 
 class BoolField(QWidget):

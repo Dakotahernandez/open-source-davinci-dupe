@@ -6,6 +6,7 @@ import ast
 import math
 import operator
 import re
+from collections.abc import Callable
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QPainterPath
@@ -79,8 +80,11 @@ class NumberField(QWidget):
 
     def __init__(self, value: float = 0.0, lo: float | None = None, hi: float | None = None, step: float = 1.0, unit: str = "",
                  decimals: int | None = None, factor: float = 1.0, integer: bool = False, soft: tuple[float, float] | None = None,
-                 bar: bool = False, prefix: str = "", parent: QWidget | None = None):
+                 bar: bool = False, prefix: str = "", show: Callable[[float], str] | None = None,
+                 read: Callable[[str], float | None] | None = None, parent: QWidget | None = None):
+        """``show`` and ``read`` replace the plain number text, for timecode and the like."""
         super().__init__(parent)
+        self._show, self._read = show, read
         self.lo, self.hi = lo, hi  # typed values may go this far
         self.soft = soft or ((lo, hi) if lo is not None and hi is not None else None)  # dragging stops here
         self.step, self.unit, self.factor, self.integer, self.prefix = step or 1.0, unit, factor, integer, prefix
@@ -146,6 +150,8 @@ class NumberField(QWidget):
     def text(self, unit: bool = False) -> str:
         if self._mixed:
             return "Mixed"
+        if self._show:
+            return self._show(self._value)
         shown = self._value * self.factor
         s = f"{shown:.{self.decimals}f}"
         if float(s) == 0 and s.startswith("-"):
@@ -332,14 +338,25 @@ class NumberField(QWidget):
             ed.selectAll()
         self.setFocusProxy(None)
 
+    def _parse(self, text: str) -> float | None:
+        """Typed text as a value in model units."""
+        if self._read:
+            v = self._read(text)
+            if v is not None:
+                return v
+        v = calculate(text, self._value * self.factor)
+        return None if v is None else v / self.factor
+
     def _plain_text(self) -> str:
+        if self._show:
+            return self._show(self._value)
         s = f"{self._value * self.factor:.{max(self.decimals, 3)}f}" if not self.integer else str(self._value)
         return s.rstrip("0").rstrip(".") or "0" if "." in s else s
 
     def _edit_step(self, n: int, mods) -> None:
-        v = calculate(self._edit.text(), self._value * self.factor)
+        v = self._parse(self._edit.text())
         if v is not None:
-            self._value = self.clamp(v / self.factor)
+            self._value = self.clamp(v)
         self._mixed = False
         self.step_by(n, mods)
         self._edit.setText(self._plain_text())
@@ -359,12 +376,12 @@ class NumberField(QWidget):
         if leave:
             self.clearFocus()  # so that the space bar plays again
         if keep and text.strip() and (self._mixed or text != self._plain_text()):
-            v = calculate(text, self._value * self.factor)
+            v = self._parse(text)
             if v is None:
                 QApplication.beep()
             else:
                 self._start = self._value
-                self._commit(v / self.factor, True)
+                self._commit(v, True)
         self.update()
 
     def resizeEvent(self, e) -> None:

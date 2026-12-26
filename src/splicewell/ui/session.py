@@ -42,7 +42,7 @@ class EditorSession(QObject):
         self._was_dirty = False
         self.path = ""  # project file, "" until saved
         self.playhead = 0
-        self.selection: frozenset[str] = frozenset()  # clip and transition ids
+        self.selection: frozenset[str] = frozenset()  # clip, transition and track ids
         self.media_selection: tuple[str, ...] = ()
         self.node_id = ""
         self.tool = "select"  # "select" "trim" "razor" "slip" "slide" "hand" "zoom"
@@ -116,7 +116,7 @@ class EditorSession(QObject):
             self.timeline_changed.emit(self._timeline_id)
         tl = self.timeline
         if tl:
-            ids = {c.id for t in tl.tracks for c in t.clips} | {x.id for t in tl.tracks for x in t.transitions}
+            ids = {t.id for t in tl.tracks} | {c.id for t in tl.tracks for c in t.clips} | {x.id for t in tl.tracks for x in t.transitions}
             if not self.selection <= ids:
                 self.set_selection(self.selection & ids)
         self.project_changed.emit(old, new)
