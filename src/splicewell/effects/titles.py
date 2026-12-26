@@ -105,8 +105,8 @@ def _entry_and_exit(p: dict[str, Any], fps: float, dur: int) -> tuple[float, flo
 def frames_at_rest(p: dict[str, Any], fps: float, duration: int) -> tuple[int, int]:
     """The first frame of a title that has come in, and the first one that leaves again."""
     n_in, n_out = _entry_and_exit(p, fps, duration)
-    a = math.ceil(n_in) if n_in >= 0.5 else 0
-    b = math.ceil(duration - n_out) if n_out >= 0.5 else duration
+    a = math.ceil(n_in) if n_in >= 0.5 and p.get("in_anim") != "none" else 0
+    b = math.ceil(duration - n_out) if n_out >= 0.5 and p.get("out_anim") != "none" else duration
     return min(a, duration - 1), max(b, min(a, duration - 1) + 1)
 
 

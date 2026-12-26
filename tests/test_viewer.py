@@ -302,7 +302,7 @@ def test_opening_a_project_goes_back_to_the_start(ui):
 def test_a_title_coming_in_offers_to_show_it_in_place(ui, qtbot):
     s, sv, w = ui()
     c = s.timeline.video_tracks()[0].clips[0]
-    t = replace(c, id=new_id(), kind="title", generator=EffectInstance("title.text", {"in_time": 1.0, "out_time": 1.0}))
+    t = replace(c, id=new_id(), kind="title", generator=EffectInstance("title.text", {"in_anim": "fade", "out_anim": "fade", "in_time": 1.0, "out_time": 1.0}))
     s.edit_timeline("x", lambda tl: replace_track(tl, replace(tl.tracks[0], clips=(t,))))
     s.set_selection({t.id})
     qtbot.waitUntil(lambda: w.rest.isVisible())
@@ -317,3 +317,7 @@ def test_a_title_coming_in_offers_to_show_it_in_place(ui, qtbot):
     s.set_selection(())
     qtbot.wait(100)
     assert not w.rest.isVisible(), "only for a title that is being worked on"
+    s.update_clip("x", t.id, lambda c: replace(c, generator=EffectInstance("title.text")))
+    s.set_selection({t.id})
+    qtbot.wait(100)
+    assert not w.rest.isVisible(), "a title that does not move is in place from its first frame"
