@@ -46,7 +46,7 @@ Drag files or whole folders into the Library, or use **File > Import media**. Yo
 moved. Folders become bins, and numbered pictures become one clip.
 
 * Move the mouse across a clip's picture to skim through it.
-* Double-click a clip to look at it on its own. Mark the part you want with **I** and **O**.
+* Double-click a clip to look at it on its own in the **Source** tab. Mark the part you want with **I** and **O**.
 * Then drag it to the timeline, or press **F9** to insert it at the playhead, **F10** to put it over what is there, or **F12** to add
   it at the end.
 * The search box finds clips by name. The filter button next to it finds them by kind, rating or colour, and shows clips you have not used yet.
@@ -115,7 +115,7 @@ Open **Grade** and select a clip on the timeline or put the playhead on it. A go
    moves the dark parts, Gamma the middle and Gain the bright parts.
 2. **Balance.** Use **Warmth** and **Tint**, or drag inside a wheel towards the colour you want more of.
 3. **Strength of colour.** Use **Saturation**, gently.
-4. **A look.** The ones on the left can be put on with one click. LUT files (`.cube`) go in with the cube button.
+4. **A look.** Pick one on the left and press **Apply**. LUT files (`.cube`) go in with the cube button.
 
 To change only part of the picture, press **Alt+S** to add a node. A node is one step of the grade, and steps run from left to right. Then limit that node with
 a shape or a range of colours, using the buttons above the curves. A shape can follow something that moves.

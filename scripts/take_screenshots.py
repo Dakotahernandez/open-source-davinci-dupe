@@ -8,10 +8,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["SPLICEWELL_HOME"] = tempfile.mkdtemp(prefix="splicewell-")  # fresh settings, not a person's own
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 

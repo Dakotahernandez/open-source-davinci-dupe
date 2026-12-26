@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["SPLICEWELL_HOME"] = tempfile.mkdtemp(prefix="splicewell-")  # fresh settings, not a person's own
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 OUT = ROOT / "docs" / "SHORTCUTS.md"
@@ -31,12 +33,10 @@ def text() -> str:
     from PySide6.QtGui import QKeySequence
     from PySide6.QtWidgets import QApplication
 
-    from splicewell import APP_NAME
     from splicewell.ui.main_window import MainWindow
 
     app = QApplication.instance() or QApplication([])
-    app.setApplicationName(f"{APP_NAME} shortcut list")  # the standard keys, not a person's own
-    app.setOrganizationName(APP_NAME)
+    assert app
     w = MainWindow()
     for page in w.page_buttons:
         w.show_page(page)
