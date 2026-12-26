@@ -29,6 +29,7 @@ class EditorSession(QObject):
     status = Signal(str)  # short text for the status bar
     dirty_changed = Signal(bool)
     play_requested = Signal(float)  # speed; 0 stops. The playback controller listens.
+    source_colors = Signal(bool)  # True while a colour is picked that must come from the picture before its effects
     preview_media_requested = Signal(str)  # media id to open in the source viewer
 
     def __init__(self, project: Project | None = None):

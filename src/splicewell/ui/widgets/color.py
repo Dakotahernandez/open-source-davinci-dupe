@@ -224,6 +224,7 @@ class ColorPicker(QWidget):
     """Square, hue, alpha, numbers and swatches. ``edited(rgba, done)``."""
 
     edited = Signal(object, bool)
+    picking = Signal(bool)  # True while the next click anywhere takes a colour
     closed = Signal()
 
     def __init__(self, value=(1.0, 1.0, 1.0, 1.0), alpha: bool = True, parent: QWidget | None = None):
@@ -356,9 +357,11 @@ class ColorPicker(QWidget):
         popup = win.windowFlags() & Qt.Popup == Qt.Popup
         if popup:
             win.hide()  # a popup would swallow the click
+        self.picking.emit(True)
         picker.picked.connect(lambda c: self._picked(c, win if popup else None))
 
     def _picked(self, c, win) -> None:
+        self.picking.emit(False)
         if c is not None:
             self._chip(c)
         if win is not None:
@@ -380,6 +383,7 @@ class ColorField(QWidget):
     """The swatch and hex value of a colour. Click it to open the picker."""
 
     edited = Signal(object, bool)
+    picking = Signal(bool)  # True while the next click anywhere takes a colour
 
     def __init__(self, value=(1.0, 1.0, 1.0, 1.0), alpha: bool = True, parent: QWidget | None = None):
         super().__init__(parent)
@@ -428,6 +432,7 @@ class ColorField(QWidget):
         p.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
         p.setAttribute(Qt.WA_DeleteOnClose)
         p.edited.connect(self._edited)
+        p.picking.connect(self.picking)
         p.closed.connect(self._closed)
         p.adjustSize()
         below = self.mapToGlobal(QPoint(0, self.height() + 4))

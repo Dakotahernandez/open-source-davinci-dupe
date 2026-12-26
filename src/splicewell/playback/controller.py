@@ -588,6 +588,8 @@ class PlaybackController(Player):
         self.session = session
         super().__init__(lambda: services.renderer, services.mixer, **kw)
         self._moving = False
+        self._before_pick: str | None = None  # the bypass to go back to after a colour was picked
+        session.source_colors.connect(self._source_colors)
         session.project_changed.connect(lambda _old, _new: self._follow())
         session.timeline_changed.connect(lambda _id: self._follow())
         session.project_opened.connect(self._follow)
@@ -606,7 +608,15 @@ class PlaybackController(Player):
                 p.close()
         super().close()
 
+    def _source_colors(self, on: bool) -> None:
+        """Show the pictures without effects and grades while a colour is taken from them."""
+        if on and self._before_pick is None:
+            self._before_pick, self.bypass = self.bypass, "all"
+        elif not on and self._before_pick is not None:
+            self.bypass, self._before_pick = self._before_pick, None
+
     def _follow(self) -> None:
+        self._source_colors(False)
         self.set_scene(self.session.project, self.session.timeline_id)
 
     def _tell(self, frame: int) -> None:

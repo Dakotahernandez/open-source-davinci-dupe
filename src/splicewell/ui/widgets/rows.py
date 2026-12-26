@@ -535,6 +535,9 @@ class EffectEditor(QWidget):
                     self._lay.addWidget(head)
             row = ParamRow(self.session, p, PathBinding(self.session, self._ids, (*self.path, p.id), p.label))
             row.changed.connect(self.changed)
+            if isinstance(row.field, ColorField) and (d.category == "key" or (d.id, p.id) == ("color.white_balance", "neutral")):
+                # A screen colour can only be picked while the screen is still there.
+                row.field.picking.connect(self.session.source_colors)
             self.rows[p.id] = row
             self._lay.addWidget(row)
         if not self.rows:

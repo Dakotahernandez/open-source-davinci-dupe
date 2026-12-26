@@ -472,3 +472,31 @@ def test_adding_an_effect_opens_its_settings(s, panel):
     panel.show_tab("video")
     s.update_clip("Move", c[0].id, lambda x: replace(x, opacity=0.5))
     assert panel.tab == "video"
+
+
+def test_a_screen_colour_is_picked_from_the_picture_before_the_key(s, panel, monkeypatch):
+    from splicewell.ui.widgets import color as widget
+
+    c = media(s)
+    s.set_selection({c.id})
+    s.update_clip("Key", c.id, lambda x: replace(x, effects=(E("key.chroma", id="k"),)))
+    panel.show_tab("effects")
+    said = []
+    s.source_colors.connect(said.append)
+    field = next(f for f in panel.findChildren(widget.ColorField) if f.isVisible())
+    field.open()
+    pickers = []
+    monkeypatch.setattr(widget, "_Picking", lambda parent: pickers.append(widget_stub(parent)) or pickers[-1])
+    field.picker.start_pick()
+    assert said == [True]
+    pickers[0].picked.emit((0.1, 0.7, 0.2))
+    assert said == [True, False] and next(iter(media(s).effects[0].params.values()))[:3] == pytest.approx((0.1, 0.7, 0.2))
+
+
+def widget_stub(parent):
+    from PySide6.QtCore import QObject, Signal
+
+    class Picking(QObject):
+        picked = Signal(object)
+
+    return Picking(parent)

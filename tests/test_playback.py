@@ -424,3 +424,22 @@ def test_real_threads_stay_in_step_with_a_device(qtbot):
     assert len(seen) > 12
     assert all(-0.05 <= heard - f < 1.5 and n == f for f, heard, n in seen[1:-1])
     assert not pl.sound.device.running
+
+
+def test_colours_are_taken_from_the_plain_picture(qtbot):
+    from splicewell.ui.services import Services
+
+    session, services = EditorSession(project(48)), Services()
+    pl = PlaybackController(session, services)
+    try:
+        pl.bypass = "grade"
+        session.source_colors.emit(True)
+        assert pl.bypass == "all"
+        session.source_colors.emit(False)
+        assert pl.bypass == "grade"
+        session.source_colors.emit(True)
+        session.apply("Rename", lambda p: replace(p, name="x"))
+        assert pl.bypass == "grade", "an edit always brings the finished picture back"
+    finally:
+        pl.close()
+        services.close()
