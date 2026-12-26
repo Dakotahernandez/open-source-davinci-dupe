@@ -75,8 +75,9 @@ def catalogue() -> list[Item]:
             continue
         about = d.description
         words = " ".join((d.name, about, d.id.replace(".", " ").replace("_", " "), NAMES.get(d.category, d.category), *d.tags)).lower()
-        out.append(Item(d.id, d.name, d.category, about, words))
-        out += [Item(p.id, p.name, d.category, about, f"{p.name.lower()} {words}") for p in presets_of(d.id)]
+        category = "audio" if d.category == "audio_generator" else d.category
+        out.append(Item(d.id, d.name, category, about, words))
+        out += [Item(p.id, p.name, category, about, f"{p.name.lower()} {words}") for p in presets_of(d.id)]
     return out
 
 

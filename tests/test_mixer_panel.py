@@ -291,3 +291,20 @@ def test_live_loudness_listens_while_playing(desk, qtbot):
     assert "Since play started" in p.source.text() or p._timer.isActive()
     v.player.pause()
     assert not v.mixer.listeners and p._shown.history.shape[1] == 2
+
+
+def test_the_effects_browser_puts_sound_things_on_sound_tracks(desk, qtbot):
+    from splicewell.model import ops
+    from splicewell.ui.effects_browser.apply import apply_effect
+    from splicewell.ui.effects_browser.panel import catalogue
+
+    s, _v = desk
+    assert {i.category for i in catalogue() if i.id in ("audio.tone", "audio.noise")} == {"audio"}
+    s.edit_timeline("Split", lambda tl: ops.split(tl, 48, ["a"]))
+    s.set_selection([])
+    s.set_playhead(50)
+    assert apply_effect(s, "audio.crossfade")
+    assert len(track(s, 0).transitions) == 1 and not any(t.transitions for t in s.timeline.video_tracks())
+    assert apply_effect(s, "audio.noise", frame=100, track_id=track(s, 1).id)
+    c = track(s, 1).clips[-1]
+    assert (c.start, c.generator.type) == (100, "audio.noise")

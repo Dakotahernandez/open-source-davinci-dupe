@@ -32,9 +32,9 @@ def install(session, services) -> None:
 
     add("sound.record", "Record voice...", lambda: record_voice(session, services), menu="Sound", group="new", enabled=lambda: tl() is not None)
     add("sound.track", "Add sound track", add_track, menu="Sound", group="new", enabled=lambda: tl() is not None)
-    add("sound.tone", "Insert test tone", lambda: insert_generator(session, services, "audio.tone"), menu="Sound", group="new",
+    add("sound.tone", "Insert test tone", lambda: insert_generator(session, "audio.tone"), menu="Sound", group="new",
         enabled=lambda: tl() is not None)
-    add("sound.noise", "Insert noise", lambda: insert_generator(session, services, "audio.noise"), menu="Sound", group="new",
+    add("sound.noise", "Insert noise", lambda: insert_generator(session, "audio.noise"), menu="Sound", group="new",
         enabled=lambda: tl() is not None)
     add("sound.normalise", "Normalise clips...", lambda: normalise(session, services), menu="Sound", group="level", enabled=lambda: bool(selected()))
     add("sound.duck", "Duck music under speech...", lambda: duck(session, services), menu="Sound", group="level", enabled=has_sound)
@@ -51,23 +51,29 @@ def free_track(session, frame: int, length: int) -> Track | None:
     return None
 
 
-def insert_generator(session, services, effect_id: str, seconds: float = 5.0) -> None:
+def insert_generator(session, effect_id: str, params: dict | None = None, frame: int | None = None, track_id: str = "",
+                     seconds: float = 5.0) -> bool:
+    """A tone or noise clip at the playhead, on ``track_id`` or on the first sound track with room."""
     tl = session.timeline
     if tl is None:
-        return
+        return False
     n = max(1, round(seconds * tl.fps))
-    at = session.playhead
-    clip = sound.generator_clip(effect_id, at, n)
+    at = session.playhead if frame is None else max(0, frame)
+    clip = sound.generator_clip(effect_id, at, n, **(params or {}))
+    given = tl.track(track_id) if track_id else None
+    if given is not None and (given.kind != "audio" or given.locked):
+        given = None
 
     def go(tl):
-        t = free_track(session, at, n)
+        t = given or free_track(session, at, n)
         if t is None:
             tl = ops.add_track(tl, "audio")
             t = tl.audio_tracks()[-1]
         return ops.overwrite(tl, {t.id: [clip]}, at)
 
-    session.edit_timeline(f"Insert {clip.name.lower()}", go)
+    done = session.edit_timeline(f"Insert {clip.name.lower()}", go)
     session.set_selection([clip.id])
+    return done
 
 
 def crossfade_cuts(session, services, seconds: float = 0.1) -> None:

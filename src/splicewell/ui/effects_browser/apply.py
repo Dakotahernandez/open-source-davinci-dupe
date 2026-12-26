@@ -37,6 +37,10 @@ def apply_effect(session, type_id: str, target_ids: Iterable[str] | None = None,
         return _new_clip(session, tl, d, start, _name(type_id, d), session.playhead if frame is None else frame, track_id)
     if d.category == "transition":
         return _transition(session, tl, d, start, ids)
+    if d.category == "audio_generator":
+        from ..mixer.commands import insert_generator
+
+        return insert_generator(session, d.id, start, session.playhead if frame is None else frame, track_id)
     if d.category == "audio":
         return _sound(session, tl, d, start, ids)
     if d.category == "matte":
@@ -93,13 +97,13 @@ def _map_clips(tl: Timeline, ids: set[str], fn) -> Timeline:
 # ---------------------------------------------------------------- transitions
 
 
-def cuts(tl: Timeline, ids: set[str] | None = None) -> list[tuple[int, Track, Clip | None, Clip | None]]:
-    """Every clip edge on unlocked picture tracks: (frame, track, clip ending there, clip starting there).
+def cuts(tl: Timeline, ids: set[str] | None = None, sound: bool = False) -> list[tuple[int, Track, Clip | None, Clip | None]]:
+    """Every clip edge on unlocked picture tracks (or sound tracks): (frame, track, clip ending there, clip starting there).
 
     With ``ids`` only edges of those clips are given, and only the shared one when it joins two of them.
     """
     out = []
-    for t in tl.video_tracks():
+    for t in tl.audio_tracks() if sound else tl.video_tracks():
         if t.locked:
             continue
         for i, c in enumerate(t.clips):
@@ -116,7 +120,9 @@ def cuts(tl: Timeline, ids: set[str] | None = None) -> list[tuple[int, Track, Cl
 
 def _transition(session, tl: Timeline, d, params, ids: set[str]) -> bool:
     label = f"Add {d.name.lower()}"
-    old = [x for t in tl.tracks for x in t.transitions if x.id in ids]
+    sound = "sound" in d.tags  # a sound crossfade goes on sound tracks, every other one on picture tracks
+    tracks = tl.audio_tracks() if sound else tl.video_tracks()
+    old = [x for t in tracks for x in t.transitions if x.id in ids]
     if old:
         def swap(tl: Timeline) -> Timeline:
             for x in old:
@@ -127,10 +133,10 @@ def _transition(session, tl: Timeline, d, params, ids: set[str]) -> bool:
             session.status.emit(f"Changed {_some(len(old), 'transition')} to {d.name.lower()}")
             return True
         return _no(session, f"This is already {d.name.lower()}, or its track is locked")
-    clip_ids = {c.id for t in tl.video_tracks() for c in t.clips if c.id in ids}
-    near = cuts(tl, clip_ids or None)
+    clip_ids = {c.id for t in tracks for c in t.clips if c.id in ids}
+    near = cuts(tl, clip_ids or None, sound)
     if not near:
-        if any(t.clips for t in tl.video_tracks()):
+        if any(t.clips for t in tracks):
             return _no(session, "The track is locked. Unlock it first")
         return _no(session, "Add clips to the timeline first. A transition goes on the cut between two clips")
     both = [x for x in near if x[2] is not None and x[3] is not None and x[2].id in clip_ids and x[3].id in clip_ids]
@@ -142,7 +148,7 @@ def _transition(session, tl: Timeline, d, params, ids: set[str]) -> bool:
         picked = [min(near, key=lambda x: (abs(x[0] - session.playhead), x[2] is None or x[3] is None, -order[x[1].id]))]
         if not clip_ids and abs(picked[0][0] - session.playhead) > 10 * tl.fps:
             return _no(session, "Move the playhead near a cut, or select two clips that touch")
-    second = max(2, round(tl.fps))
+    second = max(2, round(tl.fps / 4 if sound else tl.fps))
     held = False
     made: list[str] = []
 
