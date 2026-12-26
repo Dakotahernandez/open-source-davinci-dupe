@@ -130,7 +130,7 @@ def test_every_command(window, media, state, monkeypatch):
                 if id in SKIP or (page == "grade" and not id.startswith(("grade.", "key.", "view."))):
                     continue
                 reset()
-                watch.now = f"{page} {id}"
+                watch.now = f"{page} {id}"; print(f"{time.monotonic():.2f}", id, flush=True)
                 spin(0)
                 if a[id].isEnabled():
                     a.trigger(id)

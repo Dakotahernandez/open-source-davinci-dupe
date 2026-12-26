@@ -8,6 +8,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from PySide6.QtCore import QTimer
+
+from .. import memory
 from ..audio.mixer import AudioSource, Mixer
 from ..config import Settings
 from ..engine.cache import CachedRenderer
@@ -70,6 +73,10 @@ class Services:
             self.exports = ExportCenter(session, self)
             follow_settings(self)
             show_proxies_as_job(self)
+            self._tidy = QTimer(interval=15000)
+            self._tidy.timeout.connect(lambda: None if self.player.playing else memory.give_back())
+            if memory.useful:
+                self._tidy.start()
 
     def transport(self):
         """The player that playback commands act on: the source viewer's while it has the keyboard."""
@@ -86,6 +93,8 @@ class Services:
         """Select a title and put the cursor in its text. The window replaces this."""
 
     def close(self) -> None:
+        if self.player is not None:
+            self._tidy.stop()
         self.jobs.close()
         for part in (self.exports, self.player, self.renderer, self.proxies, self.thumbs, self.waves, self.media, self.audio):
             try:
