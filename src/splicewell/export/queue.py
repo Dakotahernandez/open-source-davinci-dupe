@@ -104,6 +104,7 @@ class RenderQueue(QObject):
         self._go = threading.Event()
         self._go.set()
         self._meter = _Meter()
+        self._poster: np.ndarray | None = None  # a picture from the first half of the running export
         self._disk = ThreadPoolExecutor(1, thread_name_prefix="queue-save")
         self._closed = False
         self._tick.connect(self._on_tick, Qt.QueuedConnection)
@@ -239,7 +240,7 @@ class RenderQueue(QObject):
         it.state, it.progress, it.thumb = "running", 0.0, None
         self._stop.clear()
         self._meter = _Meter()
-        self._last = 0.0
+        self._last, self._poster = 0.0, None
         self._thread = threading.Thread(target=self._work, args=(it,), name="export", daemon=True)
         self._thread.start()
         self._touch()
@@ -281,7 +282,8 @@ class RenderQueue(QObject):
         size = None
         if 0 < done < total and it.settings.container not in ("png", "tiff", "jpeg", "gif"):
             with contextlib.suppress(OSError):
-                size = int(os.path.getsize(exporter.partial_path(it.settings.path)) * total / done)
+                written = os.path.getsize(exporter.partial_path(it.settings.path))
+                size = int(written * total / done) if written > 200_000 else None  # before that it is still in buffers
         self._tick.emit(it.id, done, total, fps, left, size)
 
     # ---- back on the UI thread
@@ -298,6 +300,8 @@ class RenderQueue(QObject):
         it = self.item(item_id)
         if it is not None:
             it.thumb = img
+            if it.progress <= 0.45:
+                self._poster = img
             self.updated.emit(item_id)
 
     def _on_said(self, item_id: str, text: str) -> None:
@@ -318,6 +322,7 @@ class RenderQueue(QObject):
         it.state, it.ended, it.took, it.left = state, time.time(), self._meter.now(), None
         if state == "done":
             it.path, it.progress = text, 1.0
+            it.thumb = self._poster if self._poster is not None else it.thumb  # the end is often black
             it.size = _size_of(text)
         else:
             it.error = text

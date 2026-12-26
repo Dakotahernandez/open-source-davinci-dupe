@@ -141,7 +141,11 @@ class _Run:
         keep = has_alpha(self.job.pix_fmt)
         if keep:
             plan = replace(plan, background=(0.0, 0.0, 0.0, 0.0))
-        img = f.place(self.renderer.render(plan, f.rw, f.rh), (0.0, 0.0, 0.0, 0.0 if keep else 1.0))
+        if hasattr(self.renderer, "begin"):
+            img = self.renderer.begin(plan, f.rw, f.rh, "u16", alpha=keep).result()
+        else:
+            img = self.renderer.render(plan, f.rw, f.rh)
+        img = f.place(img, (0.0, 0.0, 0.0, 0.0 if keep else 1.0))
         if self.preview:
             now = time.monotonic()
             with self._lock:
@@ -150,7 +154,8 @@ class _Run:
                     self._shown = now
             if due:
                 k = max(1, img.shape[1] // 480)
-                small = np.clip(img[::k, ::k] * 255 + 0.5, 0, 255).astype(np.uint8)
+                small = img[::k, ::k]
+                small = (small >> 8).astype(np.uint8) if small.dtype == np.uint16 else np.clip(small * 255 + 0.5, 0, 255).astype(np.uint8)
                 self.preview(small, frame)
         return frame, img
 
@@ -160,8 +165,9 @@ class _Run:
 
     def frames(self, last_step: Callable | None = None) -> Ordered:
         f = self.job.framing
-        parallel = getattr(self.renderer, "parallel", getattr(self.renderer, "name", "") == "CPU")
-        r, c, depth = threads_for(parallel, f.rw, f.rh)
+        on_cpu = getattr(self.renderer, "name", "").startswith("CPU")
+        most = 6 if on_cpu else 3 if getattr(self.renderer, "parallel", False) else 1
+        r, c, depth = threads_for(most, f.rw, f.rh)
         finish = self.convert if last_step is None else lambda got: last_step(self.convert(got))
         return Ordered(self.job.frames, [(self.render, r), (finish, c)], depth)
 

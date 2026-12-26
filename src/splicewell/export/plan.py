@@ -59,6 +59,7 @@ class ExportSettings:
     title: str = ""
     chapters: bool = False  # from the timeline's markers
     timecode: bool = False
+    skip_missing: bool = False  # go on when media files are missing
 
 
 def timeline_range(tl: Timeline, s: ExportSettings) -> tuple[int, int]:
@@ -110,8 +111,8 @@ class Framing:
         img = img[max(0, y) : max(0, y) + self.h, max(0, x) : max(0, x) + self.w]
         if img.shape[:2] == (self.h, self.w):
             return img
-        out = np.empty((self.h, self.w, 4), np.float32)
-        out[...] = bars
+        out = np.empty((self.h, self.w, 4), img.dtype)
+        out[...] = np.multiply(bars, 65535 if img.dtype == np.uint16 else 1)
         oy, ox = (self.h - img.shape[0]) // 2, (self.w - img.shape[1]) // 2
         out[oy : oy + img.shape[0], ox : ox + img.shape[1]] = img
         return out
@@ -236,7 +237,7 @@ def prepare(project: Project, timeline_id: str, s: ExportSettings, allow_missing
             raise ExportError(f"This computer has no encoder for {sound.label}. Choose another sound format.")
     if codec is None and sound is None:
         raise ExportError("Turn on picture or sound: there is nothing to write.")
-    missing = [] if allow_missing else missing_media(project, tl, start, end)
+    missing = [] if allow_missing or s.skip_missing else missing_media(project, tl, start, end)
     if missing:
         shown = "\n".join(missing[:10]) + (f"\nand {len(missing) - 10} more" if len(missing) > 10 else "")
         raise ExportError(f"{len(missing)} media file{'s are' if len(missing) > 1 else ' is'} missing. Relink or remove:\n{shown}")

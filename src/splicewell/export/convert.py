@@ -105,12 +105,12 @@ def _shrink(c: np.ndarray, sx: int, sy: int, centred: bool) -> np.ndarray:
 
 def to_frame(img: np.ndarray, pix_fmt: str, matrix: str = "bt709", full_range: bool = False, dither: bool = False,
              centred: bool = False) -> av.VideoFrame:
-    """``img`` is float RGBA, straight alpha. Formats with no alpha get it over black. Sizes must fit the subsampling."""
+    """``img`` is RGBA, straight alpha, float or uint16. Formats with no alpha get it over black. Sizes must fit the subsampling."""
     lay = LAYOUTS[pix_fmt]
     h, w = img.shape[:2]
     if w % lay.sx or h % lay.sy:
         raise ValueError(f"{pix_fmt} needs an even size, not {w} x {h}")
-    keep = has_alpha(pix_fmt)
+    keep, deep = has_alpha(pix_fmt), img.dtype == np.uint16
     frame = av.VideoFrame(w, h, pix_fmt)
     top = 2.0**lay.bits - 1
     dtype = np.dtype(np.uint8 if lay.bits == 8 else ">u2" if lay.big else "<u2")
@@ -124,7 +124,10 @@ def to_frame(img: np.ndarray, pix_fmt: str, matrix: str = "bt709", full_range: b
     for r in range(0, h, STRIP):
         src = img[r : r + STRIP]
         n = src.shape[0]
-        rgba = np.clip(src, 0, 1, out=buf[:n])
+        if deep:
+            rgba = np.multiply(src, np.float32(1 / 65535), out=buf[:n], dtype=np.float32, casting="unsafe")
+        else:
+            rgba = np.clip(src, 0, 1, out=buf[:n])
         a = rgba[..., 3]
         if not keep and a.min() < 1:
             rgba *= a[..., None]

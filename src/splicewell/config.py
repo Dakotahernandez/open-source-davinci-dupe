@@ -45,6 +45,8 @@ DEFAULTS: dict[str, Any] = {
     "window.page": "",
     "folders": {},  # purpose -> last folder used in a file dialog
     "palette.recent": [],
+    "export.last": {},  # the export page as it was left
+    "export.tell": True,  # a sound and a system note when the queue is through
     "grade.scopes": {},  # panes, their kinds and brightness on the grade page
     "effects.favourites": [],  # effect ids, and ids of ready-made looks
     "effects.recent": [],  # the last ones used, newest first

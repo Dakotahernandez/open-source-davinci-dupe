@@ -37,6 +37,7 @@ class Services:
         self.player = None  # playback.controller.PlaybackController, after attach
         self.source_player = None  # the source viewer's own player
         self.source_focused = False  # playback commands reach the source viewer while this is on
+        self.exports = None  # ui.export.service.ExportCenter with the render queue, after attach
         self.overlays = None  # viewer.overlays.OverlayManager, after attach
 
     def attach(self, session) -> None:
@@ -45,6 +46,7 @@ class Services:
         from ..playback.controller import PlaybackController
 
         if self.player is None:
+            from .export.service import ExportCenter
             from .viewer import commands, handles
             from .viewer.overlays import OverlayManager
 
@@ -59,6 +61,7 @@ class Services:
             from .mixer.commands import install as sound_commands
 
             sound_commands(session, self)
+            self.exports = ExportCenter(session, self)
 
     def transport(self):
         """The player that playback commands act on: the source viewer's while it has the keyboard."""
@@ -73,7 +76,7 @@ class Services:
 
     def close(self) -> None:
         self.jobs.close()
-        for part in (self.player, self.renderer, self.proxies, self.thumbs, self.waves, self.media):
+        for part in (self.exports, self.player, self.renderer, self.proxies, self.thumbs, self.waves, self.media):
             try:
                 if part is not None:
                     part.close()

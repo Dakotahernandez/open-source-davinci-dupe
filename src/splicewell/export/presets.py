@@ -20,7 +20,7 @@ from . import encoders as enc
 from .plan import ExportSettings
 
 log = logging.getLogger(__name__)
-NOT_IN_PRESETS = ("path", "start", "end", "title")
+NOT_IN_PRESETS = ("path", "start", "end", "title", "skip_missing")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +47,7 @@ def _master(container: str, codec: str, profile: str, sound: str = "pcm24", **kw
 
 
 PRESETS: dict[str, Preset] = {p.id: p for p in (
-    Preset("online-1080", "Online video 1080p", "H.264 MP4 for video sites such as YouTube and Vimeo", "Online", _online(1080)),
+    Preset("online-1080", "Online video 1080p", "H.264 MP4 for sites such as YouTube", "Online", _online(1080)),
     Preset("online-1440", "Online video 1440p", "Video sites give this size a cleaner picture than 1080p", "Online", _online(1440)),
     Preset("online-4k", "Online video 4K", "Large and sharp, slow to upload", "Online", _online(2160)),
     Preset("vertical", "Vertical short", "1080 x 1920 for phones: Shorts, Reels and TikTok", "Online", _online(0, width=1080, height=1920, fit="fill"), "file"),
@@ -56,12 +56,12 @@ PRESETS: dict[str, Preset] = {p.id: p for p in (
            dict(container="mp4", video_codec="h264", audio_codec="aac", audio_bitrate=128_000, short_side=720, quality="draft", speed="slow"), "download"),
     Preset("modern", "Smallest at full size", "AV1 in MP4 at the timeline's size, for browsers and recent devices", "Online",
            dict(container="mp4", video_codec="av1", audio_codec="aac", bit_depth=10, quality="good"), "download"),
-    Preset("master-prores", "Master, ProRes 422 HQ", "10 bit MOV to keep, grade or cut again", "Master", _master("mov", "prores", "hq"), "save"),
-    Preset("master-prores-alpha", "Master with transparency", "ProRes 4444 MOV that keeps see-through areas", "Master",
+    Preset("master-prores", "ProRes 422 HQ", "10 bit MOV to keep, grade or cut again", "Master", _master("mov", "prores", "hq"), "save"),
+    Preset("master-prores-alpha", "ProRes 4444", "MOV that keeps see-through areas", "Master",
            {**_master("mov", "prores", "4444"), "alpha": True, "chroma": "444"}, "layers"),
-    Preset("master-dnxhr", "Master, DNxHR HQX", "10 bit MXF to keep, grade or cut again", "Master", _master("mxf", "dnxhr", "hqx"), "save"),
-    Preset("master-ffv1", "Master, FFV1", "10 bit MKV that loses nothing after the render", "Master", _master("mkv", "ffv1", "", "flac"), "save"),
-    Preset("web-alpha", "Web video with transparency", "VP9 WebM for overlays on web pages", "Loops and pictures",
+    Preset("master-dnxhr", "DNxHR HQX", "10 bit MXF to keep, grade or cut again", "Master", _master("mxf", "dnxhr", "hqx"), "save"),
+    Preset("master-ffv1", "FFV1, loses nothing", "10 bit MKV with an exact copy of what was rendered", "Master", _master("mkv", "ffv1", "", "flac"), "save"),
+    Preset("web-alpha", "See-through WebM", "VP9 with transparency for overlays on web pages", "Loops and pictures",
            dict(container="webm", video_codec="vp9", audio_codec="opus", alpha=True), "layers"),
     Preset("gif", "GIF loop", "480 pixels high, 15 frames a second, no sound", "Loops and pictures",
            dict(container="gif", video_codec="gif", audio_codec="", short_side=480, fps=Fraction(15)), "loop"),
