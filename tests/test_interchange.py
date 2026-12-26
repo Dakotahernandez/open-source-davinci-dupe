@@ -445,3 +445,24 @@ def test_chapters():
     assert ix.chapters_text(tl, "coral") == "0:00 Intro\n3:20 Home" and "from three on" in ix.chapter_problems(tl, "coral")[0]
     long = replace(tl, markers=(Marker(0, "A"), Marker(25 * 3661, "B")))
     assert ix.chapters_text(long) == "0:00:00 A\n1:01:01 B" and ix.chapters_text(new_timeline()) == ""
+
+
+def test_damaged_files_never_crash(tmp_path):
+    p, tl = sample(seed=4)
+    r = random.Random(5)
+    for kind in ("edl", "fcpxml", "otio"):
+        f = tmp_path / f"a.{kind}"
+        ix.export_timeline(p, tl.id, f)
+        good = f.read_text()
+        for _ in range(60):
+            s = good
+            for _ in range(r.randint(1, 6)):
+                i, n = r.randrange(len(s)), r.randint(1, 30)
+                s = s[:i] + r.choice(("", "0", "-1", "null", "\"", "9" * 9, s[-n:])) + s[i + r.choice((0, 1, n)):]
+            f.write_text(s)
+            try:
+                got = ix.import_timelines(f)
+            except ix.InterchangeError:
+                continue
+            for t in got.timelines:
+                ops.validate(t)

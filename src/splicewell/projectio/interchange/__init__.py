@@ -7,12 +7,12 @@ words. ``merge`` puts it into a project, using media the project already has.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...model.types import Project, Timeline
 from . import edl, fcpxml, otio
-from .common import Imported, InterchangeError, merge
+from .common import Imported, InterchangeError, merge, tidy
 from .markers import chapter_problems, chapters_text, markers_from_csv, markers_to_csv
 from .subtitles import (
     Cue,
@@ -66,13 +66,16 @@ def import_timelines(path: str | Path, fps=None) -> Imported:
         data = path.read_bytes()
     except OSError as e:
         raise InterchangeError(f"{path.name} could not be read: {e.strerror or e}.") from e
-    if kind == "otio":
-        return otio.read(data, path)
-    if kind == "fcpxml":
-        return fcpxml.read(data, path)
-    if kind == "edl":
-        return edl.read(data, path, fps)
-    raise InterchangeError(f"Splicewell cannot open {path.suffix or 'this kind of'} files as timelines.")
+    readers = {"otio": lambda: otio.read(data, path), "fcpxml": lambda: fcpxml.read(data, path), "edl": lambda: edl.read(data, path, fps)}
+    if kind not in readers:
+        raise InterchangeError(f"Splicewell cannot open {path.suffix or 'this kind of'} files as timelines.")
+    try:
+        got = readers[kind]()
+        return replace(got, timelines=tuple(tidy(t) for t in got.timelines))
+    except InterchangeError:
+        raise
+    except (ValueError, TypeError, LookupError, ArithmeticError, AttributeError, RecursionError) as e:
+        raise InterchangeError(f"{path.name} is damaged, or holds something Splicewell cannot read.") from e
 
 
 __all__ = [

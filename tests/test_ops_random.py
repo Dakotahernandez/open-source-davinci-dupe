@@ -213,3 +213,81 @@ def test_track_automation_rides_with_ripples():
         opened = move_automation(curve, r0, r0, 25)
         for f in range(0, 220):
             assert abs(ops.evaluate(opened, f if f < r0 else f + 25) - ops.evaluate(curve, f)) < 1e-6
+
+
+def wild_timeline(r: random.Random):
+    """Odd rates, ramps, reversed clips, stills, holds, fades and transitions together."""
+    fps = r.choice((Fraction(24000, 1001), Fraction(30000, 1001), Fraction(25), Fraction(60)))
+    tl = replace(random_timeline(r, 6), fps=fps)
+    for t in tl.tracks:
+        for c in t.clips:
+            speed = r.choice((1.0, 1.0, 1.7, -0.6, 0.0, Animated((Keyframe(0, 1.0, "bezier"), Keyframe(20, 2.5), Keyframe(40, -1.0)))))
+            still = r.random() < 0.15
+            tl = replace_track(tl, replace(tl.track(t.id), clips=tuple(replace(
+                x, speed=speed, media_id="still" if still else x.media_id, source_in=Fraction(r.randint(0, 90), 24), link_id=r.choice((x.link_id, "")),
+                opacity=r.choice((1.0, Animated((Keyframe(3, 0.0), Keyframe(9, 1.0))))),
+            ) if x.id == c.id else x for x in tl.track(t.id).clips)))
+    return tl
+
+
+def wild_edit(r: random.Random, tl):
+    clips = [c for t in tl.tracks for c in t.clips]
+    if r.random() < 0.5 or len(clips) < 2:
+        return random_edit(r, tl)
+    c, e = r.choice(clips), r.choice(clips)
+    f = r.randrange(tl.duration + 5)
+    some = [x.id for x in clips if r.random() < 0.3]
+    linked = r.random() < 0.5
+    ramp = Animated((Keyframe(0, r.uniform(0.2, 3)), Keyframe(r.randint(5, 60), r.uniform(-2, 3))))
+    return (
+        lambda: ("swap", ops.swap_clips(tl, c.id, e.id, linked)),
+        lambda: ("nudge", ops.nudge(tl, some, r.randint(-20, 20), linked)),
+        lambda: ("join", ops.join_through_edits(tl, r.choice((None, some)))),
+        lambda: ("close all", ops.close_all_gaps(tl, r.choice((None, r.choice(tl.tracks).id)))),
+        lambda: ("paste", ops.paste(tl, ops.copy_clips(tl, some), f, r.randint(-1, 2), r.choice(("insert", "overwrite")))),
+        lambda: ("ramp", ops.set_speed(tl, c.id, ramp, ripple=linked)),
+        lambda: ("speed", ops.set_speed(tl, c.id, r.choice((0.0, 0.33, -1.25, 8.0)), linked, r.random() < 0.7)),
+        lambda: ("freeze", ops.freeze_frame(tl, c.id, r.randrange(c.start, c.end), r.choice((None, 1, 30)), linked)),
+        lambda: ("insert many", ops.move_clips(tl, some, r.randint(-90, 90), r.randint(-1, 1), linked, "insert")),
+        lambda: ("cuts", ops.add_transitions_at_cuts(tl, some, "t", r.randint(1, 30))),
+        lambda: ("sync lock", ops.set_track(tl, r.choice(tl.tracks).id, sync_lock=linked)),
+        lambda: ("track", r.choice((ops.add_track(tl, "video", 0), ops.move_track(tl, tl.tracks[0].id, 1), ops.remove_track(tl, tl.tracks[-1].id) if len(tl.audio_tracks()) > 1 else tl))),
+        lambda: ("attributes", ops.paste_attributes(tl, ops.copy_clips(tl, [c.id]), some, ops.ATTRIBUTES)),
+        lambda: ("resync", ops.resync(tl, c.id, r.choice(("move", "slip")))),
+    )[r.randrange(14)]()
+
+
+def run_wild(seed: int, steps: int, patch) -> None:
+    from splicewell.model import Project
+
+    r, ids = random.Random(seed), random.Random(seed)
+    patch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=ids.getrandbits(128)))
+    tl = wild_timeline(r)
+    for i in range(steps):
+        name, new = wild_edit(r, tl)
+        assert ops.validate(new) == [], (seed, i, name, ops.validate(new))
+        assert new == tl or new is not tl
+        tl = new
+        if i % 10 == 9:
+            some = [c.id for t in tl.tracks for c in t.clips if r.random() < 0.3]
+            p = Project(timelines=(tl,))
+            q = ops.make_compound(p, tl.id, some)
+            if q is not p:
+                assert ops.validate(q.timelines[0]) == [] == ops.validate(q.timelines[1]), (seed, i)
+                box = next(c for t in q.timelines[0].tracks for c in t.clips if c.timeline_id == q.timelines[1].id)
+                back = ops.decompose(q, tl.id, box.id).timelines[0]
+                assert ops.validate(back) == [], (seed, i, ops.validate(back))
+        if tl.duration > 4000 or sum(len(t.clips) for t in tl.tracks) > 150:
+            break
+
+
+def test_wild_edits(monkeypatch):
+    for seed in range(25):
+        run_wild(seed, 25, monkeypatch)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("block", range(6))
+def test_wild_edits_long(block, monkeypatch):
+    for seed in range(100 + block * 100, 200 + block * 100):
+        run_wild(seed, 60, monkeypatch)

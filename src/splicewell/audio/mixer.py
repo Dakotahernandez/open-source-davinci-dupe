@@ -27,7 +27,7 @@ import threading
 from bisect import bisect_right
 from collections import OrderedDict, deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
@@ -275,6 +275,7 @@ class _Stream:
         self.nested: dict[str, _Stream] = {}
         self.readers: dict[str, tuple] = {}
         self.nests: set[str] = set()  # compound clips in the timeline
+        self.angle: tuple = ()  # (id of the whole timeline, angle, timeline with only its track, the whole one)
         self.block_start = 0
         self.ends: dict[str, tuple[float, float]] = {}  # gains at the end of the block before
         self.heard: dict[str, bool] = {}
@@ -518,6 +519,10 @@ class _Stream:
             st = self.nested.get(c.id)
             if st is None:
                 st = self.nested[c.id] = _Stream(self.mixer, self.depth + 1, keep=96)
+            if c.angle:  # multicam: only that sound track, kept so that the stream sees the same object each time
+                if st.angle[:2] != (id(inner), c.angle):
+                    st.angle = (id(inner), c.angle, replace(inner, tracks=inner.audio_tracks()[c.angle - 1:c.angle]), inner)
+                inner = st.angle[2]
             m = stereo_matrix(("FL", "FR"), c.audio.channel_map) if c.audio.channel_map != "auto" else None
 
             def nested(a: int, n: int) -> np.ndarray:

@@ -277,7 +277,7 @@ def _build(events: list[_Line], markers, title: str, start: int, fps: Fraction, 
             names.setdefault(e.reel, (e.name, e.path))
     clips: dict[str, list[Clip]] = {}
     trans: dict[str, list[Transition]] = {}
-    for e in events:
+    for e in sorted(events, key=lambda e: e.r0):  # some lists are in the order of the tapes
         for ch in e.channels:
             row = clips.setdefault(ch, [])
             r0, r1 = e.r0 - start, e.r1 - start

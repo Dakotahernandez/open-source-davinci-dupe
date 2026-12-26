@@ -216,3 +216,23 @@ def test_sync_by_sound():
 def test_sync_by_timecode():
     cams = [MediaItem(str(i), "", "", "video", F(9), VideoInfo(1, 1, F(25)), start_timecode=t) for i, t in enumerate(("10:00:00:00", "10:00:02:05", "09:59:59:00"))]
     assert ops.offsets_by_timecode(cams) == [0, F(55, 25), -1]
+
+
+def test_multicam_sound(clips):
+    from splicewell.audio.mixer import Mixer
+    from splicewell.media.probe import probe
+
+    a, b = probe(clips["a"]), probe(clips["b"])  # beeps of 1000 Hz and 440 Hz at the same times
+    p, mid = ops.make_multicam(Project(media=(a, b)), [a.id, b.id])
+    tl = new_timeline(fps=F(24))
+    v, s = ops.compound_clips(p, mid, tl, 0, angle=1)
+    tl = ops.insert(tl, {tl.tracks[0].id: [v], tl.audio_tracks()[0].id: [s]}, 0)
+    tl = ops.cut_to_angle(tl, 18, 2, with_sound=True)
+    p = p.with_timeline(tl)
+    x = Mixer().render(p, tl.id, 0, 72000)[:, 0]
+
+    def pitch(t):
+        k = np.abs(np.fft.rfft(x[int(t * 48000):int((t + 0.03) * 48000)], 48000))
+        return int(np.argmax(k))
+
+    assert abs(pitch(0.505) - 1000) < 40 and abs(pitch(1.005) - 440) < 40

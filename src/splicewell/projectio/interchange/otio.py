@@ -394,9 +394,6 @@ def read(data: bytes, path: Path | None = None) -> Imported:
         roots = [o] if _schema(o) in ("Timeline", "Stack", "Track") else []
     if not roots:
         raise InterchangeError("There is no timeline in this OpenTimelineIO file.")
-    try:
-        tls = [r.timeline(x if _schema(x) != "Track" else {"OTIO_SCHEMA": "Stack.1", "name": x.get("name"), "children": [x]}) for x in roots]
-    except (TypeError, ValueError, KeyError, AttributeError, OverflowError) as e:
-        raise InterchangeError("This OpenTimelineIO file has parts that cannot be read.") from e
+    tls = [r.timeline(x if _schema(x) != "Track" else {"OTIO_SCHEMA": "Stack.1", "name": x.get("name"), "children": [x]}) for x in roots]
     # A compound clip's picture and sound name the same timeline; ids stay as they are.
     return Imported((*tls, *r.inner.values()), tuple(r.book.items.values()), tuple(r.warn))

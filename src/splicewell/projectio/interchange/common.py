@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
 from ...model import ops
+from ...model.ops_core import Work, clamp_fades, trim_head
 from ...model.params import Animated, evaluate
 from ...model.timecode import nominal, parse_tc
 from ...model.types import (
@@ -242,10 +243,16 @@ def one_line(text: str, limit: int = 200) -> str:
     return " ".join(str(text).split())[:limit]
 
 
-def unique(names: Iterable[str]) -> list[str]:
-    seen: dict[str, int] = {}
-    out = []
-    for n in names:
-        seen[n] = seen.get(n, 0) + 1
-        out.append(n if seen[n] == 1 else f"{n} {seen[n]}")
-    return out
+def tidy(tl: Timeline) -> Timeline:
+    """Clips in order, whole and with no overlaps, whatever the file said."""
+    tracks = []
+    for t in tl.tracks:
+        clips, end = [], 0
+        for c in sorted(t.clips, key=lambda c: c.start):
+            if c.start < end:
+                c = trim_head(c, end - c.start, tl.fps) if c.end > end else None
+            if c is not None and c.duration > 0:
+                clips.append(clamp_fades(c))
+                end = c.end
+        tracks.append(t if len(clips) == len(t.clips) and all(a is b for a, b in zip(clips, t.clips, strict=True)) else replace(t, clips=tuple(clips)))
+    return Work(replace(tl, tracks=tuple(tracks))).done()
