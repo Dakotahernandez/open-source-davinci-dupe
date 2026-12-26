@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QFileDialog, QInputDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog
 
 from ...color import bake, cdl, lut
 from ...color import match as matching
@@ -285,7 +285,7 @@ class AutoTools(QObject):
         return str(Path(self.services.settings.folder(folder)) / ((re.sub(r'[\\/:*?"<>|]+', " ", name).strip() or "Grade") + suffix))
 
     def export_lut(self) -> None:
-        path, kind = QFileDialog.getSaveFileName(None, "Export grade as a LUT", self._start_name("luts_out", ".cube"), ";;".join(CUBES))
+        path, kind = QFileDialog.getSaveFileName(QApplication.activeWindow(), "Export grade as a LUT", self._start_name("luts_out", ".cube"), ";;".join(CUBES))
         if path:
             self.write_lut(path if path.lower().endswith(".cube") else path + ".cube", CUBES.get(kind, 33))
 
@@ -320,7 +320,7 @@ class AutoTools(QObject):
         return c, [*(names[k] for k in more), *lost, *(["shapes and colour range"] if t.node.matte else [])]
 
     def export_cdl(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(None, "Export this node as a colour decision list", self._start_name("cdl", ".cdl"), CDL_FILES)
+        path, _ = QFileDialog.getSaveFileName(QApplication.activeWindow(), "Export this node as a colour decision list", self._start_name("cdl", ".cdl"), CDL_FILES)
         if path:
             self.write_cdl(path if path.lower().endswith((".cdl", ".ccc", ".cc")) else path + ".cdl")
 
@@ -338,7 +338,7 @@ class AutoTools(QObject):
             self.session.status.emit(f"Saved {Path(path).name}")
 
     def import_cdl(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(None, "Import a colour decision list", self.services.settings.folder("cdl"), CDL_FILES)
+        path, _ = QFileDialog.getOpenFileName(QApplication.activeWindow(), "Import a colour decision list", self.services.settings.folder("cdl"), CDL_FILES)
         if not path:
             return
         try:
@@ -350,7 +350,7 @@ class AutoTools(QObject):
         pick = items[0]
         if len(items) > 1:
             names = [f"{i + 1}  {c.id or c.description or 'Correction'}" for i, c in enumerate(items)]
-            text, ok = QInputDialog.getItem(None, "Import a colour decision list", f"{Path(path).name} holds {len(items)} corrections. Which one?", names, 0, False)
+            text, ok = QInputDialog.getItem(QApplication.activeWindow(), "Import a colour decision list", f"{Path(path).name} holds {len(items)} corrections. Which one?", names, 0, False)
             if not ok:
                 return
             pick = items[names.index(text)]
