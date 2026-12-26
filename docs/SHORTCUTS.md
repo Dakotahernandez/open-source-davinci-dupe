@@ -120,13 +120,13 @@ You can change any of them in the app with **Keyboard shortcuts** in the Help me
 | Zoom timeline out | Ctrl+- |
 | Fit timeline to window | Shift+Z |
 | Zoom to selection | Alt+Z |
-| Find an effect | Ctrl+Shift+F |
 | Full screen picture | Shift+F |
 | Fit the picture | Shift+0 |
 | Picture at 100% | Ctrl+1 |
 | Before and after wipe | Ctrl+Alt+W |
 | Leave out grades | Ctrl+Shift+D |
 | Save this frame as a picture | Ctrl+Shift+E |
+| Find an effect | Ctrl+Shift+F |
 
 ## Playback
 
