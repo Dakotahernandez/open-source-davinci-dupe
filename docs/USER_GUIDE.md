@@ -153,7 +153,11 @@ draw them into the picture, put them in the file so that viewers can switch them
 3. Check the size and the estimate below, then press **Export now**. **Add to queue** collects several exports to run one after the other.
 
 You can go on editing while it runs. The export uses the project as it was when you pressed the button.
-To export a part, mark it with **I** and **O** and choose the marked range in the export settings.
+To export a part, mark it with **I** and **O** and set **Range** to match. **File > Quick export** repeats your last settings
+without leaving the page you are on.
+
+To hand the cut to another editor, use **File > Export timeline for another editor**. It writes EDL, FCPXML or OpenTimelineIO.
+Cuts, positions and speeds travel. Effects and grades do not.
 
 When your graphics card has an encoder that works, Splicewell can use it, which is much faster. The encoders that run on the
 processor give a slightly better picture at the same file size.

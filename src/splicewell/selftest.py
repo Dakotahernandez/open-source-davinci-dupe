@@ -256,7 +256,7 @@ def run(report_path: str = "") -> int:
         project = state["project"]
         state["source"] = source = MediaSource()
         ways = [("processor", CpuRenderer(source))]
-        best = make_renderer(source)
+        best = make_renderer(source, "gpu")  # also when it is a slow one made of software, to test the shaders
         if not isinstance(best, CpuRenderer):
             ways.append((best.name, best))
         state["renderer"] = best

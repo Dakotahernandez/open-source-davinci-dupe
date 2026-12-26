@@ -8,6 +8,7 @@ You can change any of them in the app with **Keyboard shortcuts** in the Help me
 
 | Command | Keys |
 | --- | --- |
+| Quick export | Ctrl+E |
 | New project | Ctrl+N |
 | Open project | Ctrl+O |
 | Save | Ctrl+S |

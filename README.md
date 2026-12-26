@@ -97,7 +97,7 @@ one second of video, and prints which graphics card and encoders it found.
 
 * [User guide](docs/USER_GUIDE.md) and [shortcuts](docs/SHORTCUTS.md)
 * [What works and what does not](docs/STATUS.md)
-* [How it is built](docs/ARCHITECTURE.md) and [how to work on it](docs/CONTRIBUTING.md)
+* [How it is built](docs/ARCHITECTURE.md), [how colour works](docs/COLOR.md), [how sound works](docs/SOUND.md) and [how to work on it](docs/CONTRIBUTING.md)
 * [Other people's software inside it, and licences](docs/THIRD_PARTY.md)
 
 No licence has been chosen for Splicewell's own code yet. Until one is, you are welcome to read and try it, but you do not have
