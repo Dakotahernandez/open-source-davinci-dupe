@@ -20,6 +20,7 @@ transition                   cpu(a, b, p, ctx) -> img      ctx.progress runs 0..
 generator, title             cpu(None, p, ctx) -> img      size ctx.width x ctx.height
 matte                        cpu(img, p, ctx) -> (H, W) float32 0..1
 audio                        make(sample_rate, channels) -> processor, see audio.dsp
+audio_generator              make(sample_rate, channels) -> object with render(start, n, params) -> (n, channels)
 """
 
 from __future__ import annotations

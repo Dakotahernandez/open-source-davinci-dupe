@@ -49,7 +49,9 @@ class Services:
             from .viewer.overlays import OverlayManager
 
             self.proxies.bind(session)
-            self.player = PlaybackController(session, self, device=AudioOut())
+            out = AudioOut()
+            self.player = PlaybackController(session, self, device=out)
+            self.mixer.pending = lambda: out.pending  # the meters wait for the sound to be heard
             self.overlays = OverlayManager()
             handles.install(session, self.overlays)
             commands.install(session, self)

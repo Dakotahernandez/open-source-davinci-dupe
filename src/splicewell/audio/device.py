@@ -142,6 +142,7 @@ class AudioOut:
         self._mark = None  # (time the marked sample is heard, samples played before it)
         self._last_cb = 0.0
         self._best = 0.0  # position never steps back
+        self._made = 0
         self._silent_from: tuple[float, float] | None = None  # (clock, samples already played)
 
     # ---- state
@@ -197,6 +198,14 @@ class AudioOut:
             played = 0.0
         self._best = max(self._best, played)
         return max(0, round(self._start + self._best * self._speed * self.rate / self._out_rate))
+
+    @property
+    def pending(self) -> int:
+        """Samples made but not heard yet, so that meters can wait for the sound."""
+        if not self.running:
+            return 0
+        self.position()
+        return max(0, round((self._made - self._best) * self.rate / self._out_rate))
 
     # ---- worker side
     def _open(self):
@@ -278,6 +287,7 @@ class AudioOut:
         piece = CHUNK if self._speed > 0 else CHUNK * 8
         target = max(target, piece * 2) if self._speed < 0 else target
         while not stop.is_set():
+            self._made = made
             if self._silent_from is not None:
                 # Keep rendering on the clock, so that meters and the caches stay alive.
                 ahead = made - (time.perf_counter() - self._silent_from[0]) * self._out_rate - self._silent_from[1]

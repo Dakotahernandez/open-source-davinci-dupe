@@ -2,6 +2,7 @@
 
 BUILTIN: tuple[str, ...] = (
     "splicewell.effects.basic",
+    "splicewell.effects.audio_fx",
     "splicewell.effects.blur",
     "splicewell.effects.generators",
     "splicewell.effects.titles",
