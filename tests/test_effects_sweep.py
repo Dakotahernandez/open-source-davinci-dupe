@@ -113,6 +113,7 @@ def test_labels_and_ranges_are_complete():
                 assert q.default in [c[0] for c in q.choices], (d.id, q.id)
 
 
+
 def test_threads_that_ask_first_together_all_get_the_whole_set():
     """The first picture is drawn by several threads. None of them may see a half filled list."""
     import subprocess
@@ -124,3 +125,15 @@ def test_threads_that_ask_first_together_all_get_the_whole_set():
             "assert min(got) > 10, got\n")
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("eid", ["stylize.crt", "stylize.grain"])
+def test_a_small_preview_is_as_bright_as_the_export(eid):
+    d = registry.get(eid)
+    means = []
+    for w, h in ((1280, 720), (640, 360)):
+        x, y = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
+        img = np.stack([0.3 + 0.4 * x, 0.6 - 0.3 * y, 0.35 + 0.2 * x * y, np.ones_like(x)], -1).astype(np.float32)
+        means.append(d.cpu(img, d.defaults(), context(w, h))[..., :3].clip(0, 1).mean((0, 1)))
+    assert np.abs(means[0] - means[1]).max() < 0.02, means
+

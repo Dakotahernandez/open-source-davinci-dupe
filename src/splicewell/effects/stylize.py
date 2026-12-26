@@ -208,14 +208,15 @@ def _crt(img, p, ctx):
     c = unpremul(out)[..., :3]
     l = np.clip(luma(c), 0, 1)
     lines = (v + 1) / 2 * p["lines"] + ctx.time * p["roll"]
-    # Bright lines are thicker than dark ones. Too many lines for the picture fade out instead of making patterns.
+    # Bright lines are thicker than dark ones. Too many lines for the picture fade to their average instead of
+    # making patterns, so a small preview is as bright as the export.
     fits = smoothstep(1.6, 3.0, np.float32(h / max(p["lines"], 1)))
-    beam = 0.5 + 0.5 * np.cos(2 * np.pi * lines)
-    c = c * (1 - p["scan"] / 100 * fits * (1 - beam) * (1 - 0.45 * l))[..., None]
+    beam = 0.5 + 0.5 * fits * np.cos(2 * np.pi * lines)
+    c = c * (1 - p["scan"] / 100 * (1 - beam) * (1 - 0.45 * l))[..., None]
     cell = max(3.0, 3 * round(px(ctx, 2)))
     i = np.floor((x % cell) / cell * 3)
     stripe = np.stack([np.where(i == j, 1.0, 1 - p["mask"] / 100 * 0.6) for j in range(3)], -1)
-    c = c * stripe * (1 + p["mask"] / 100 * 0.35) * (1 + p["scan"] / 100 * 0.3 * fits)
+    c = c * stripe * (1 + p["mask"] / 100 * 0.35) * (1 + p["scan"] / 100 * 0.3)
     c = c * (1 - 0.35 * p["vignette"] / 100 * np.clip(u * u + v * v, 0, 2))[..., None]
     edge = np.clip((1 - np.abs(u)) * w / 2, 0, 1) * np.clip((1 - np.abs(v)) * h / 2, 0, 1)
     if p["corner"] == "black":
@@ -239,10 +240,10 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
   let r = fx_at(m - e, n, 1.0); let g = fx_at(m, n, 1.0); let bl = fx_at(m + e, n, 1.0);
   let o = vec4f(r.r, g.g, bl.b, max(max(r.a, g.a), bl.a)); var c = fx_un(o).rgb;
   let l = clamp(dot(c, FX_LUMA), 0.0, 1.0); let lines = (t.y + 1.0) * 0.5 * p.lines + ctx.time * p.roll;
-  let fits = fx_smooth(1.6, 3.0, n.y / max(p.lines, 1.0)); let beam = 0.5 + 0.5 * cos(6.283185307 * fract(lines));
-  c *= 1.0 - p.scan / 100.0 * fits * (1.0 - beam) * (1.0 - 0.45 * l);
+  let fits = fx_smooth(1.6, 3.0, n.y / max(p.lines, 1.0)); let beam = 0.5 + 0.5 * fits * cos(6.283185307 * fract(lines));
+  c *= 1.0 - p.scan / 100.0 * (1.0 - beam) * (1.0 - 0.45 * l);
   let i = floor((vec2f(px).x + 0.5) % p.cell / p.cell * 3.0); let dim = 1.0 - p.mask / 100.0 * 0.6;
-  c *= vec3f(select(dim, 1.0, i == 0.0), select(dim, 1.0, i == 1.0), select(dim, 1.0, i == 2.0)) * (1.0 + p.mask / 100.0 * 0.35) * (1.0 + p.scan / 100.0 * 0.3 * fits);
+  c *= vec3f(select(dim, 1.0, i == 0.0), select(dim, 1.0, i == 1.0), select(dim, 1.0, i == 2.0)) * (1.0 + p.mask / 100.0 * 0.35) * (1.0 + p.scan / 100.0 * 0.3);
   c *= 1.0 - 0.35 * p.vignette / 100.0 * clamp(dot(t, t), 0.0, 2.0);
   let f = clamp((1.0 - abs(t)) * n * 0.5, vec2f(0.0), vec2f(1.0)); let edge = f.x * f.y;
   if (p.corner < 0.5) { return vec4f(c * edge * o.a, 1.0); } return vec4f(c, edge * o.a);
