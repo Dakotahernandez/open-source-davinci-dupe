@@ -395,3 +395,20 @@ def test_transition_looks_fit_the_track(panel, s):
     s.set_selection({"tr"})
     looks = panel.pages["transition"].type._choices
     assert not any(k.startswith("audio.") for k, _l in looks) and looks
+
+
+def test_reading_colours_another_way(panel, s):
+    from splicewell.media import tags
+
+    c = media(s)
+    s.set_selection({c.id})
+    panel.show_tab("file")
+    page = panel.pages["file"]
+    item = lambda: s.project.media_item(c.media_id)  # noqa: E731
+    page._read_as("matrix", "bt709")
+    page._read_as("range", "full")
+    assert tags.choices(item()) == {"matrix": "bt709", "range": "full"} and page.reading["range"][1].value() == "full"
+    page._read_as("range", "")
+    assert tags.choices(item()) == {"matrix": "bt709"}
+    page.colour.reset_requested.emit()
+    assert tags.META not in item().meta and page.reading["matrix"][1].value() == ""

@@ -61,9 +61,12 @@ def make_field(d: ParamDef, soft: tuple[float, float] | None = None, slider: boo
     k = d.kind
     if k in ("float", "int"):
         lo, hi = soft or (d.min, d.max)
+        log = d.unit == "Hz" and lo > 0 and hi / lo >= 50
+        if slider is None and log:
+            slider = True
         if slider is None:  # a slider helps when the whole range fits a hand movement
             slider = (hi - lo) / (d.step or 1) <= 2000 and hi - lo < 5000
-        kw = dict(unit=d.unit, integer=k == "int", factor=display_factor(d), soft=soft)
+        kw = dict(unit=d.unit, integer=k == "int", factor=display_factor(d), soft=soft, log=log)
         step = d.step if k == "float" else max(1, round(d.step))
         return SliderField(d.default, d.min, d.max, step, **kw) if slider else NumberField(d.default, d.min, d.max, step, **kw)
     if k == "bool":

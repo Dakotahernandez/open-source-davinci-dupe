@@ -22,6 +22,7 @@ import numpy as np
 
 from .convert import Converter, Orientation, frame_turns
 from .sequence import kind_rate, sequence_files
+from .tags import MARK, Reading, split
 from .timing import start_of, video_stream
 
 log = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ class VideoReader:
 
     def __init__(self, path: str, hwaccel: str = "", threads: int = 0):
         self.path = path
+        path, self.reading = split(path)
         self.container = open_container(path, hwaccel)
         s = video_stream(self.container)
         if s is None:
@@ -318,7 +320,7 @@ class VideoReader:
         if self.convert is None:
             sar = self.stream.sample_aspect_ratio
             turns, mirror = frame_turns(f)
-            self.convert = Converter(Orientation(turns, mirror, Fraction(sar) if sar else Fraction(1)), self.ctx.name)
+            self.convert = Converter(Orientation(turns, mirror, Fraction(sar) if sar else Fraction(1)), self.ctx.name, self.reading)
         return self.convert(f, max_size), a, b
 
 
@@ -344,7 +346,8 @@ class StillReader:
         return self._convert(self._frame, max_size), Fraction(-1), FOREVER
 
 
-def load_still(path: str):
+def load_still(path: str, reading: Reading | None = None):
+    path, own = split(path)
     with av.open(path) as c:
         s = c.streams.video[0]
         s.codec_context.thread_type = "SLICE"
@@ -353,7 +356,7 @@ def load_still(path: str):
             raise ValueError("no picture in this file")
         sar = s.sample_aspect_ratio
         turns, mirror = frame_turns(frame)
-        return frame, Converter(Orientation(turns, mirror, Fraction(sar) if sar else Fraction(1)), s.codec_context.name)
+        return frame, Converter(Orientation(turns, mirror, Fraction(sar) if sar else Fraction(1)), s.codec_context.name, reading or own)
 
 
 class SequenceReader:
@@ -364,7 +367,8 @@ class SequenceReader:
         self.rate = rate
         self.eps = 1 / rate / 1000
         self.used = 0.0
-        self.first, self.last, self.files = sequence_files(path)
+        real, self.reading = split(path)
+        self.first, self.last, self.files = sequence_files(real)
         self.numbers = sorted(self.files)
 
     def cost(self, t) -> float:
@@ -379,7 +383,7 @@ class SequenceReader:
         n = self.first + int((max(Fraction(t), Fraction(0)) + self.eps) * self.rate)
         i = max(0, bisect_right(self.numbers, n) - 1)
         have = self.numbers[i]
-        frame, convert = load_still(self.files[have])
+        frame, convert = load_still(self.files[have], self.reading)
         a = Fraction(have - self.first) / self.rate if i else Fraction(-1)
         b = Fraction(self.numbers[i + 1] - self.first) / self.rate if i + 1 < len(self.numbers) else FOREVER
         return convert(frame, max_size), a, b
@@ -614,6 +618,10 @@ class MediaSource:
 
     def forget(self, path: str) -> None:
         """Drop everything held for a file that changed, moved or must be free to delete."""
+        with self._cond:
+            other = {p for p in (*self._idle, *self._gen, *(k[0] for k in self._shelves), *(k[0] for k in self._jobs)) if p.startswith(path + MARK)}
+        for p in other:  # the same file, read with other colour tags
+            self.forget(p)
         with self._cond:
             self._gen[path] = self._gen.get(path, 0) + 1
             self._bad.pop(path, None)

@@ -158,6 +158,14 @@ def test_percent_and_integer_display():
     assert i.value() == 5 and isinstance(i.value(), int)
 
 
+def test_frequencies_move_by_a_share(qtbot):
+    f = make_field(ParamDef("f", "Frequency", "float", 1000.0, 20, 20000, 1, "Hz"))
+    show(qtbot, f)
+    drag(f.number, [10, 14, 24])
+    assert f.value() == pytest.approx(1000 * 1.01**10, abs=1)
+    assert f.groove._x(632.5) == pytest.approx(f.groove.width() / 2, abs=1), "the middle of the track is the middle in octaves"
+
+
 def test_every_param_kind_has_a_field(qtbot):
     for k, d in (("float", 0.0), ("int", 1), ("bool", True), ("choice", "a"), ("color", (0.0, 0.0, 0.0, 1.0)), ("point", (0.5, 0.5)),
                  ("wheel", (0.1, 0.0, 0.0, 0.2)), ("text", "Hi"), ("file", ""), ("font", ""), ("curve", ((0.0, 0.0), (1.0, 1.0)))):

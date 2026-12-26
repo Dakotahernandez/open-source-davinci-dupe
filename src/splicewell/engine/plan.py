@@ -14,6 +14,7 @@ from typing import Any
 
 from ..effects import registry
 from ..media.sequence import reader_kind
+from ..media.tags import read_path
 from ..model.params import evaluate
 from ..model.types import (
     GRADE_INPUT,
@@ -206,8 +207,10 @@ def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxi
     item = project.media_item(clip.media_id)
     if item is None or item.video is None:
         return None
-    proxy = use_proxies and item.proxy_path
-    path = item.proxy_path if proxy else item.path
+    path = read_path(item)
+    proxy = use_proxies and item.proxy_path and path == item.path  # a proxy was made with the file's own colour tags
+    if proxy:
+        path = item.proxy_path
     moving = item.kind != "image"
     return LayerPlan(source="media", path=path, media_id=item.id, media_kind="video" if proxy else reader_kind(item),
                      native=(item.video.width, item.video.height), time=source_time(clip, f, tl.fps) if moving else Fraction(0),

@@ -81,8 +81,9 @@ class NumberField(QWidget):
     def __init__(self, value: float = 0.0, lo: float | None = None, hi: float | None = None, step: float = 1.0, unit: str = "",
                  decimals: int | None = None, factor: float = 1.0, integer: bool = False, soft: tuple[float, float] | None = None,
                  bar: bool = False, prefix: str = "", show: Callable[[float], str] | None = None,
-                 read: Callable[[str], float | None] | None = None, parent: QWidget | None = None):
-        """``show`` and ``read`` replace the plain number text, for timecode and the like."""
+                 read: Callable[[str], float | None] | None = None, log: bool = False, parent: QWidget | None = None):
+        """``show`` and ``read`` replace the plain number text, for timecode and the like. With ``log`` a
+        drag changes the value by a share of itself, which suits frequencies."""
         super().__init__(parent)
         self._show, self._read = show, read
         self.lo, self.hi = lo, hi  # typed values may go this far
@@ -91,6 +92,7 @@ class NumberField(QWidget):
         if decimals is None:
             decimals = 0 if integer else max(0, min(3, math.ceil(-math.log10(abs(self.step * factor)) - 1e-9)))
         self.decimals = decimals
+        self.log = log and self.soft is not None and self.soft[0] > 0
         self.bar = bar and self.soft is not None
         self._value, self._mixed, self._off = self._cast(value), False, False
         self._press: QPointF | None = None
@@ -174,7 +176,7 @@ class NumberField(QWidget):
             self.edited.emit(v, done)
 
     def step_by(self, n: int, mods=Qt.NoModifier) -> None:
-        d = n * self.step * self._speed(mods)
+        d = n * (max(self.step, abs(self._value) * 0.01) if self.log else self.step) * self._speed(mods)
         if self.integer:
             d = math.copysign(max(1, abs(round(d))), d)
         if self._mixed:
@@ -232,7 +234,7 @@ class NumberField(QWidget):
             self._last_x = to
 
     def _scrub(self) -> None:
-        change = self._acc * self.step
+        change = self._acc * self.step if not self.log else self._start * 1.01**self._acc - self._start
         if self._mixed or self._delta:
             if self.integer:
                 change = round(change)
@@ -500,12 +502,14 @@ class _Groove(QWidget):
 
     def _x(self, v: float) -> float:
         lo, hi = self.n.soft or (0.0, 1.0)
+        if self.n.log:
+            return 6 + (self.width() - 12) * math.log(min(max(v, lo), hi) / lo) / (math.log(hi / lo) or 1)
         return 6 + (self.width() - 12) * (min(max(v, lo), hi) - lo) / ((hi - lo) or 1)
 
     def _set(self, e) -> None:
         lo, hi = self.n.soft or (0.0, 1.0)
         t = min(max((e.position().x() - 6) / max(1, self.width() - 12), 0.0), 1.0)
-        v = lo + (hi - lo) * t
+        v = lo * (hi / lo) ** t if self.n.log else lo + (hi - lo) * t
         if lo < 0 < hi and abs(self._x(0) - e.position().x()) < 4:
             v = 0.0
         v = round(v / self.n.step) * self.n.step

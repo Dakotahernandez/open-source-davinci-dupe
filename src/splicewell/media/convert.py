@@ -18,6 +18,7 @@ import numpy as np
 from av.video.reformatter import Interpolation, VideoReformatter
 
 from .hdr import HdrLut, needs_hdr
+from .tags import FILE, Reading
 
 THREADS = max(1, min(4, os.cpu_count() or 1))
 _FLAGS8 = Interpolation.AREA | Interpolation.FULL_CHR_H_INT | Interpolation.ACCURATE_RND
@@ -95,8 +96,9 @@ def linear_to_srgb() -> np.ndarray:
 class Converter:
     """Keeps the scaler's tables between frames. One for each reader, used by one thread at a time."""
 
-    def __init__(self, orientation: Orientation, codec: str = ""):
+    def __init__(self, orientation: Orientation, codec: str = "", reading: Reading = FILE):
         self.orientation = orientation
+        self.reading = reading
         self.codec = codec
         self._re = VideoReformatter()
         self._hdr: HdrLut | None = None
@@ -113,18 +115,20 @@ class Converter:
         fmt = frame.format
         deep = max((c.bits for c in fmt.components), default=8) > 8
         rgb = is_rgb(fmt.name)
-        full = frame.color_range == 2 or fmt.name.startswith("yuvj")
-        hdr = needs_hdr(frame.color_primaries, frame.color_trc)
-        kw = {} if rgb else {"src_colorspace": guess_matrix(frame.colorspace, frame.width, frame.height, self.codec),
+        r = self.reading
+        full = r.range == 2 if r.range else frame.color_range == 2 or fmt.name.startswith("yuvj")
+        primaries, trc = r.space or (frame.color_primaries, frame.color_trc)
+        hdr = needs_hdr(primaries, trc)
+        kw = {} if rgb else {"src_colorspace": r.matrix or guess_matrix(frame.colorspace, frame.width, frame.height, self.codec),
                              "src_color_range": 2 if full else 1}
         out = self._re.reformat(frame, w, h, "rgba64le" if deep else "rgba",
                                 interpolation=_FLAGS16 if deep else _FLAGS8, dst_color_range=2, threads=THREADS, **kw)
         if hdr:
             if self._hdr is None:
-                self._hdr = HdrLut(frame.color_primaries, frame.color_trc)
+                self._hdr = HdrLut(primaries, trc)
             out = self._hdr(out)
         a = _view(out, np.uint16 if deep else np.uint8)
-        if frame.color_trc == 8 and deep:  # OpenEXR and other linear light
+        if trc == 8 and deep:  # OpenEXR and other linear light
             a = linear_to_srgb()[a[..., :3]], a[..., 3:]
             a = np.concatenate(a, -1)
         if deep and not rgb and not hdr:

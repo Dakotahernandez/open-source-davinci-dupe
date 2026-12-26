@@ -7,11 +7,12 @@ from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtWidgets import QInputDialog, QLabel, QMenu, QSizePolicy
+from PySide6.QtWidgets import QInputDialog, QLabel, QMenu, QSizePolicy, QWidget
 
 from ...effects import registry
 from ...effects.presets import presets_of
 from ...effects.registry import ParamDef
+from ...media import tags
 from ...model import ops
 from ...model.timecode import can_drop, format_tc, parse_tc, rate_label
 from ...model.types import Clip, Track, Transition
@@ -253,9 +254,17 @@ class FactsSection(Section):
         self.setVisible(any(facts.values()))
 
 
-COLOUR_NAMES = {"bt709": "Rec. 709", "bt2020": "Rec. 2020", "bt2020nc": "Rec. 2020", "bt2020-10": "Rec. 2020", "bt2020-12": "Rec. 2020",
-                "smpte170m": "Rec. 601 (NTSC)", "bt470bg": "Rec. 601 (PAL)", "smpte2084": "PQ (HDR)", "arib-std-b67": "HLG (HDR)", "smpte432": "Display P3",
-                "smpte431": "DCI-P3", "iec61966-2-1": "sRGB", "rgb": "RGB", "gbr": "RGB", "linear": "Linear"}
+COLOUR_NAMES = {"bt709": "Rec. 709", "bt601": "Rec. 601", "bt601-625": "Rec. 601", "bt601-525": "Rec. 601", "bt2020": "Rec. 2020", "pq": "HDR, PQ",
+                "hlg": "HDR, HLG", "display-p3": "Display P3", "dci-p3": "DCI-P3", "srgb": "sRGB", "rgb": "RGB", "linear": "Linear light",
+                "smpte240m": "SMPTE 240M", "fcc": "FCC"}
+READINGS = {  # key: (label, choices, tooltip)
+    "space": ("Colour space", (("bt709", "Rec. 709"), ("p3", "Display P3"), ("bt2020", "Rec. 2020"), ("pq", "HDR, PQ"), ("hlg", "HDR, HLG")),
+              "Set this when the file has no colour tags or wrong ones"),
+    "matrix": ("Matrix", (("bt601", "Rec. 601"), ("bt709", "Rec. 709"), ("bt2020", "Rec. 2020")),
+               "Greens and reds that are slightly off often mean the wrong matrix"),
+    "range": ("Levels", (("video", "Video (16 to 235)"), ("full", "Full (0 to 255)")),
+              "Washed out or crushed blacks often mean the wrong levels"),
+}
 SOUND_LAYOUT = {1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1"}
 
 
@@ -267,7 +276,13 @@ class FilePage(Page):
         self.missing = self.add(note(""))
         self.file = self.add(FactsSection(s, "File", "file", ("Name", "Folder", "Size", "Length", "Starts at", "Used from", "Used to")))
         self.picture = self.add(FactsSection(s, "Picture", "file_picture", ("Codec", "Frame size", "Frame rate", "Pixels", "Rotation", "Transparency")))
-        self.colour = self.add(FactsSection(s, "Colour", "file_colour", ("Primaries", "Transfer", "Matrix", "Range")))
+        self.colour = self.add(Section("Colour", key="file_colour", reset=True))
+        self.colour.reset_requested.connect(lambda: self._read_as(None, ""))
+        self.reading: dict[str, tuple[QWidget, ChoiceField]] = {}
+        for key, (label, _options, tip) in READINGS.items():
+            f = ChoiceField()
+            f.edited.connect(lambda v, _d, key=key: self._read_as(key, v))
+            self.reading[key] = self.colour.add(PlainRow(s, label, f, tooltip=tip)), f
         self.sound = self.add(FactsSection(s, "Sound", "file_sound", ("Codec", "Channels", "Rate")))
 
     def retarget(self) -> None:
@@ -300,9 +315,38 @@ class FilePage(Page):
             "Pixels": f"{v.bit_depth} bit, {v.pix_fmt}" if v.pix_fmt else "", "Rotation": f"{v.rotation}\u00b0" if v.rotation else "",
             "Transparency": "Yes" if v.has_alpha else "",
         } if v else {})
-        name = lambda x: COLOUR_NAMES.get(x, x)  # noqa: E731
-        self.colour.fill({"Primaries": name(v.primaries), "Transfer": name(v.transfer), "Matrix": name(v.matrix), "Range": "Full" if v.full_range else "Video"} if v else {})
+        self._show_reading(item)
         self.sound.fill({"Codec": a.codec.upper(), "Channels": SOUND_LAYOUT.get(a.channels, str(a.channels)), "Rate": f"{a.sample_rate / 1000:g} kHz"} if a else {})
+
+
+    def _item(self):
+        c = find_owner(self.session.timeline, self.t.clips[0])[1] if self.t.clips else None
+        return self.session.project.media_item(c.media_id) if isinstance(c, Clip) else None
+
+    def _show_reading(self, item) -> None:
+        v = item.video
+        self.colour.setVisible(v is not None)
+        if v is None:
+            return
+        now = tags.choices(item)
+        found = {"space": f"{COLOUR_NAMES.get(v.transfer, v.transfer)}" if v.transfer in ("pq", "hlg", "linear") else COLOUR_NAMES.get(v.primaries, v.primaries),
+                 "matrix": COLOUR_NAMES.get(v.matrix, v.matrix), "range": "full" if v.full_range else "video"}
+        for key, (_label, options, _tip) in READINGS.items():
+            row, f = self.reading[key]
+            row.setVisible(key == "space" or v.matrix not in ("rgb", "gbr"))
+            f.set_choices((("", f"From the file ({found[key]})"), *options))
+            f.set_value(now.get(key, ""))
+
+    def _read_as(self, key: str | None, value: str) -> None:
+        """Believe the person rather than the file's colour tags. It changes every clip made from the file."""
+        item = self._item()
+        if item is None:
+            return
+        c = {**tags.choices(item), key: value} if key else {}
+        c = {k: x for k, x in c.items() if x}
+        meta = {k: x for k, x in item.meta.items() if k != tags.META} | ({tags.META: c} if c else {})
+        new = replace(item, meta=meta)
+        self.session.apply("Change how colours are read", lambda p: replace(p, media=tuple(new if m.id == new.id else m for m in p.media)))
 
 
 class TimelinePage(Page):
