@@ -63,10 +63,13 @@ class FileWatch(QObject):
     def _done(self, stamps: dict | None) -> None:
         self._busy = False
         if stamps is not None:
-            for p, s in stamps.items():
-                if p in self._stamps and self._stamps[p] != s:
-                    self.forget(p)
+            fresh = [p for p, s in stamps.items() if p in self._stamps and self._stamps[p] != s]
+            for p in fresh:
+                self.forget(p)
             self._stamps = stamps
+            if fresh and getattr(self.services, "player", None) is not None:  # what is on screen may come from them
+                for player in self.services.player.peers:
+                    player.refresh()
             missing = frozenset(p for p, s in stamps.items() if s is None)
             if missing != self.missing:
                 self.missing = missing

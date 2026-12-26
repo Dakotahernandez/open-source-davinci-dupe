@@ -354,6 +354,8 @@ def out_of_sync(tl: Timeline) -> dict[str, int]:
             if not same or isinstance(c.speed, Animated) or c.speed == 0:
                 continue
             a = same[0]
+            if a.start == c.start and a.source_in == c.source_in:
+                continue  # as nearly all are: this runs after every edit, over the whole timeline
             v = Fraction(c.speed).limit_denominator(100000)
             late = (source_time(a, c.start - a.start, tl.fps) - c.source_in) * tl.fps / v
             if abs(late) >= Fraction(1, 2):

@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import replace
+from dataclasses import fields, replace
 from fractions import Fraction
 from math import floor
+from operator import attrgetter
 
 from .params import Animated, Param, evaluate, map_params
 from .types import (
@@ -80,6 +81,16 @@ def map_keys(clip: Clip, fn: Callable[[Animated], Param], speed: bool = True) ->
 
 
 # ---------------------------------------------------------------- one clip
+
+_FIELDS = tuple(f.name for f in fields(Clip))
+_values = attrgetter(*_FIELDS)
+_START = _FIELDS.index("start")
+
+
+def at_start(clip: Clip, start: int) -> Clip:
+    """``replace(clip, start=start)`` at a fraction of the cost, for ripples that move thousands of clips."""
+    v = _values(clip)
+    return Clip(*v[:_START], start, *v[_START + 1:])
 
 
 def clamp_fades(clip: Clip) -> Clip:
@@ -389,7 +400,7 @@ class Work:
             wall = max((c.end for c in stay if c.id not in skip or c.start < at_of[t]), default=0)
             out, run_over = [], []
             for c in sorted((c for c in self.clips[t] if c.id in m), key=lambda c: c.start):
-                n = replace(c, start=c.start + delta)
+                n = at_start(c, c.start + delta)
                 if n.end <= 0:  # it would leave the timeline: it stays, and what follows stops at it
                     out.append(replace(c, link_id=""))
                     wall = max(wall, c.end)
@@ -526,7 +537,7 @@ class Work:
         self.relink()
         for t, moves in by.items():
             if moves:
-                self.clips[t] = [replace(c, start=c.start - moves[c.id]) if c.id in moves else c for c in self.clips[t]]
+                self.clips[t] = [at_start(c, c.start - moves[c.id]) if c.id in moves else c for c in self.clips[t]]
                 for a, b in reversed(ranges):
                     self._move_automation(t, a, b, a - b)
         for a, b in reversed(ranges):

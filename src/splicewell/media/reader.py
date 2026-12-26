@@ -520,14 +520,16 @@ class MediaSource:
         try:
             reader = self._take(path, kind, time)
             got = reader.fetch(time)
-        except ERRORS as e:
-            log.info("could not read %s: %s", path, e)
-            if reader is not None:
-                reader.close()
-            with self._cond:
-                if reader is not None:
+        except BaseException as e:
+            if reader is not None:  # out of the count whatever went wrong, or others would wait for it
+                with self._cond:
                     self._open -= 1
                     self._left(path, time)
+                reader.close()
+            if not isinstance(e, ERRORS):
+                raise
+            log.info("could not read %s: %s", path, e)
+            with self._cond:
                 self._bad[path] = clock.monotonic() + 2  # do not hammer a missing file at 60 frames a second
             return None
         # Give the reader back before the slow colour work, so the next picture can be decoded meanwhile.
@@ -675,6 +677,8 @@ class MediaSource:
                 self._fetching.add(key)
             try:
                 self._get(key, time)
+            except Exception:  # whoever needs the picture meets the same error, and this thread goes on
+                log.exception("decoding ahead failed for %s", key[0])
             finally:
                 with self._cond:
                     self._fetching.discard(key)

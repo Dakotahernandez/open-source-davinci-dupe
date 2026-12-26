@@ -28,6 +28,7 @@ color = lru_cache(maxsize=512)(theme_color)  # these colours are only ever read
 
 TILE = 512
 BUDGET = 0.006  # seconds of new tiles in one repaint; the rest comes in the next ones
+ZOOMING = 0.002  # the same while the zoom changes: those tiles are of no use a moment later
 NAME_H = 16
 KIND_COLOR = {"media": "clip_video", "title": "clip_title", "generator": "clip_generator", "adjustment": "clip_adjust",
               "compound": "clip_compound", "subtitle": "clip_subtitle"}
@@ -197,6 +198,7 @@ class ClipPainter(QObject):
         self._tiles: OrderedDict[tuple, tuple[tuple, set[str], QPixmap]] = OrderedDict()
         self._older: dict[str, tuple[Track, float, int]] = {}  # track id -> track, zoom and height last drawn in full
         self._deadline = 0.0
+        self._zoom = 0.0  # of the last repaint
         self._gaps = self._refine = False
         self._made = 0
         self._more = QTimer(self)
@@ -244,6 +246,9 @@ class ClipPainter(QObject):
     # ---- tiles
     def begin(self, budget: float | None = BUDGET) -> None:
         """Start a repaint. New tiles stop when ``budget`` seconds are used; None draws everything."""
+        if budget is not None and self.view.ppf != self._zoom:
+            budget = min(budget, ZOOMING)
+        self._zoom = self.view.ppf
         self._deadline = perf_counter() + budget if budget is not None else float("inf")
         # Tiles that are not there at all come before those that only wait for better thumbnails.
         self._refine = not self._gaps
@@ -292,27 +297,40 @@ class ClipPainter(QObject):
             self._older[t.id] = (t, v.ppf, row.h)
 
     def _rough(self, p: QPainter, row: Row, clips, area: QRect, dpr: float) -> None:
-        """Plain blocks where the clips are, with the pictures of the last zoom stretched over them."""
+        """The tiles of the last zoom, stretched. Where there are none, plain blocks for the clips."""
         v, sx = self.view, int(self.view.x)
         area = area.intersected(QRect(0, area.y(), v.width, area.height()))
-        for c in clips:
-            a, b = max(round(c.start * v.ppf) - sx, area.left()), min(round(c.end * v.ppf) - sx - 1, area.right() + 1)
-            base = clip_color(c, row.track.kind)
-            p.fillRect(QRect(a, area.y() + 1, max(b - a, 1), row.h - 3), base)
         track, ppf, h = self._older.get(row.track.id, (None, 0, 0))
-        if track is not row.track or h != row.h or ppf == v.ppf:
-            return
-        k = v.ppf / ppf
-        i0, i1 = int((area.left() + sx) / k) // TILE, int((area.right() + sx) / k) // TILE
-        if i1 - i0 > 6:
-            return
-        p.save()
-        p.setClipRect(area)
-        for i in range(i0, i1 + 1):
-            hit = self._tiles.get((track.id, i, ppf, h, dpr))
-            if hit is not None:
-                p.drawPixmap(QRectF(i * TILE * k - sx, area.y(), TILE * k, h), hit[2], QRectF(hit[2].rect()))
-        p.restore()
+        old = []
+        if track is row.track and h == row.h and ppf != v.ppf:
+            k = v.ppf / ppf
+            i0, i1 = int((area.left() + sx) / k) // TILE, int((area.right() + sx) / k) // TILE
+            if i1 - i0 <= 6:
+                old = [(i, self._tiles.get((track.id, i, ppf, h, dpr))) for i in range(i0, i1 + 1)]
+        if not old or any(hit is None for _i, hit in old):
+            self._blocks(p, row, clips, area)
+        if old:
+            p.save()
+            p.setClipRect(area)
+            for i, hit in old:
+                if hit is not None:
+                    p.drawPixmap(QRectF(i * TILE * k - sx, area.y(), TILE * k, h), hit[2], QRectF(hit[2].rect()))
+            p.restore()
+
+    def _blocks(self, p: QPainter, row: Row, clips, area: QRect) -> None:
+        sx, ppf, left, right = int(self.view.x), self.view.ppf, area.left(), area.right() + 1
+        run: list | None = None  # slivers side by side become one block
+        for c in clips:
+            a, b = max(round(c.start * ppf) - sx, left), min(round(c.end * ppf) - sx - 1, right)
+            base = clip_color(c, row.track.kind)
+            if run is not None and b - a < 6 and a - run[1] <= 1 and base is run[2]:
+                run[1] = max(b, a + 1)
+                continue
+            if run is not None:
+                p.fillRect(QRect(run[0], area.y() + 1, run[1] - run[0], row.h - 3), run[2])
+            run = [a, max(b, a + 1), base]
+        if run is not None:
+            p.fillRect(QRect(run[0], area.y() + 1, run[1] - run[0], row.h - 3), run[2])
 
     def _tile(self, key: tuple, sig: tuple, row: Row, i: int, dpr: float) -> QPixmap:
         pm = QPixmap(math.ceil(TILE * dpr), math.ceil(row.h * dpr))

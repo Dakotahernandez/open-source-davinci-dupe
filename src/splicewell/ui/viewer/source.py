@@ -28,8 +28,9 @@ from ...model.types import Clip, MediaItem, Project, Timeline, Track
 from ...playback.controller import Player
 from .. import theme
 from ..icons import icon
+from ..wiring import use_player_settings
 from .bits import Meters, TimecodeBox, tool
-from .commands import Meter, sync, use_settings
+from .commands import Meter, sync
 from .picture import PictureView, to_qimage
 
 MEDIA_MIME = "application/x-splicewell-media"
@@ -255,7 +256,7 @@ class SourceViewer(QWidget):
         self.player = p = Player(lambda: services.renderer, self.mixer, out, parent=self)
         p.peers = services.player.peers
         p.peers.append(p)
-        use_settings(services)
+        use_player_settings(services)
         p.proxies = services.player.proxies
         services.source_player = p
         services.show_source_time = self.show_time

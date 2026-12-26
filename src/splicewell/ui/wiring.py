@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 
+from ..engine.select import set_preferred
+
 
 def decoder(on: bool) -> str:
     """The way this system lets a graphics card decode video, or "" for the processor."""
@@ -12,26 +14,41 @@ def decoder(on: bool) -> str:
     return {"darwin": "videotoolbox", "win32": "d3d11va"}.get(sys.platform, "vaapi")
 
 
-def apply_settings(services) -> None:
-    """Call once, after ``services.attach``. The graphics card and the interface size need a new start."""
+def use_engine_settings(services) -> None:
+    """Decoding and drawing. ``Services`` calls this at the start and after each change of a playback setting.
+
+    The cache setting is shared out: half for decoded pictures, a quarter for finished frames and a quarter
+    for the frames around the playhead (``use_player_settings``), which are mostly the same pictures.
+    """
     s = services.settings
+    cache = s["playback.cache_mb"] << 20
+    services.media.set_limit(cache // 2)
+    services.media.hwaccel = decoder(s["playback.hardware_decoding"])  # for files opened from now on
+    if services.renderer is not None:
+        services.renderer.limit = cache // 4
+    set_preferred(s["playback.gpu_adapter"])  # needs a new start
 
-    def one(key: str, value) -> None:
-        if key == "playback.cache_mb":
-            services.media.set_limit(value << 20)
-        elif key == "playback.hardware_decoding":
-            services.media.hwaccel = decoder(value)  # for files opened from now on
-        elif key == "playback.quality" and services.player is not None:
-            if services.player.quality != value:
-                services.player.quality = value
-        elif key == "audio.device" and services.sound_device is not None:
-            services.sound_device.set_device(value or None)
 
-    for key in ("playback.cache_mb", "playback.hardware_decoding", "playback.quality", "audio.device"):
-        one(key, s[key])
-    s.on_change(one)
-    if services.player is not None:  # the viewer's own menu changes it too, and that should last
-        services.player.quality_changed.connect(lambda: s.set("playback.quality", services.player.quality))
+def use_player_settings(services) -> None:
+    """Both players: at the start, when the source viewer makes its own, and after each change."""
+    s = services.settings
+    for p in services.player.peers:
+        p.store.budget = (s["playback.cache_mb"] << 20) // (4 if p is services.player else 16)
+        p.scrub_sound, p.cache_when_idle = s["playback.scrub_sound"], s["playback.idle_cache"]
+        if p.quality != s["playback.quality"]:
+            p.quality = s["playback.quality"]
+        if p.sound is not None and p.sound.device is not None:
+            p.sound.device.volume = (s["playback.volume"] / 100) ** 2  # even steps to the ear
+            p.sound.device.set_device(s["audio.device"] or None)
+
+
+def follow_settings(services) -> None:
+    """Call once, after ``services.attach``."""
+    s = services.settings
+    s.on_change(lambda key, _v: use_player_settings(services) if key.startswith(("playback.", "audio.")) else None)
+    use_player_settings(services)
+    # the viewer's own menu changes it too, and that should last
+    services.player.quality_changed.connect(lambda: s.set("playback.quality", services.player.quality))
 
 
 def show_proxies_as_job(services) -> None:

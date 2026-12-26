@@ -13,7 +13,7 @@ Nothing here knows about widgets, so every edit can be tested without a window.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any
 
@@ -148,6 +148,24 @@ def update_owner(tl: Timeline, owner_id: str, fn: Callable[[Owner], Owner]) -> T
         clips = tuple(sorted((new if c.id == owner_id else c for c in track.clips), key=lambda c: c.start))
         return replace_track(tl, replace(track, clips=clips))
     return replace_track(tl, replace(track, transitions=tuple(new if x.id == owner_id else x for x in track.transitions)))
+
+
+def update_owners(tl: Timeline, owner_ids: Iterable[str], fn: Callable[[Owner], Owner]) -> Timeline:
+    """``update_owner`` for many. Clips change in one pass, so a slider can hold thousands of them."""
+    ids = set(owner_ids)
+    tracks = []
+    for t in tl.tracks:
+        if not t.locked and any(c.id in ids for c in t.clips):
+            clips = tuple(fn(c) if c.id in ids else c for c in t.clips)
+            ids.difference_update(c.id for c in t.clips)
+            if any(a is not b for a, b in zip(clips, t.clips, strict=True)):
+                t = replace(t, clips=tuple(sorted(clips, key=lambda c: c.start)))
+        tracks.append(t)
+    if any(a is not b for a, b in zip(tracks, tl.tracks, strict=True)):
+        tl = replace(tl, tracks=tuple(tracks))
+    for i in ids:  # transitions, tracks and the timeline: never many
+        tl = update_owner(tl, i, fn)
+    return tl
 
 
 def update_param(tl: Timeline, owner_id: str, path: Path, fn: Callable[[Any], Any]) -> Timeline:

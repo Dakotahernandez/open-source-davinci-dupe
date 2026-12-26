@@ -12,7 +12,7 @@ from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 from ...model.params import Param
-from .paths import find_owner, get_path, index, is_locked, local_frame, update_param
+from .paths import find_owner, get_path, index, is_locked, local_frame, update_owners, update_path
 
 REFRESH_MS = 33
 
@@ -135,13 +135,12 @@ class PathBinding(Binding):
     def edit(self, label, fn, merge=None) -> None:
         ids, head = self.ids(), self.session.playhead
 
+        def one(owner):
+            f = local_frame(owner, head)
+            return update_path(owner, self.path, lambda p: fn(p, f))
+
         def go(tl):
-            for i in ids:
-                _t, owner = find_owner(tl, i)
-                if owner is not None:
-                    f = local_frame(owner, head)
-                    tl = update_param(tl, i, self.path, lambda p, f=f: fn(p, f))
-            return tl
+            return update_owners(tl, ids, one)
 
         sync_for(self.session).set_last(LastParam(ids, self.path, self.label or label))
         self.session.edit_timeline(label, go, merge)

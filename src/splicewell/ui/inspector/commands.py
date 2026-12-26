@@ -10,7 +10,7 @@ from ...model import ops
 from ...model.params import Animated, evaluate, remove_key, set_key
 from ...model.types import Clip, Transition
 from ..widgets.binding import LastParam, sync_for
-from ..widgets.paths import find_owner, get_path, local_frame, update_owner, update_param
+from ..widgets.paths import find_owner, get_path, index, local_frame, update_owner, update_param
 from . import edits
 
 
@@ -51,6 +51,7 @@ class Commands:
     def owners(self) -> tuple[str, ...]:
         """The selected clips, transition or track, else the clip at the playhead."""
         s = self.session
+        index(s.timeline)
         if s.selection:
             return tuple(i for i in sorted(s.selection) if find_owner(s.timeline, i)[1] is not None)
         c = s.current_clip()

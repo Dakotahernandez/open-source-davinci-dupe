@@ -432,10 +432,13 @@ def install(session, services) -> None:
         if manager.mode == "off" or old.timelines is new.timelines:
             return
         a, b = old.timeline(session.timeline_id), new.timeline(session.timeline_id)
-        for c in session.selected_clips() if a and b and a is not b else ():
-            was = a.find_clip(c.id)
-            if was and len(c.effects) == len(was[1].effects) + 1:
-                fresh = next(e for e in c.effects if all(e.id != o.id for o in was[1].effects))
+        if a is None or b is None or a is b:
+            return
+        before = {c.id: c for t in a.tracks for c in t.clips} if session.selection else {}
+        for c in session.selected_clips():
+            was = before.get(c.id)
+            if was and was is not c and len(c.effects) == len(was.effects) + 1:
+                fresh = next(e for e in c.effects if all(e.id != o.id for o in was.effects))
                 if places(registry.get(fresh.type)):
                     manager.set_mode("points")
 

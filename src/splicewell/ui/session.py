@@ -45,6 +45,7 @@ class EditorSession(QObject):
         self.playhead = 0
         self._places: dict[str, int] = {}  # where the playhead was on the timelines shown before
         self.selection: frozenset[str] = frozenset()  # clip, transition and track ids
+        self._picked: tuple[object, object, list[Clip]] = (None, None, [])  # timeline, selection and the clips it names
         self.media_selection: tuple[str, ...] = ()
         self.node_id = ""
         self.tool = "select"  # "select" "trim" "razor" "slip" "slide" "hand" "zoom"
@@ -201,8 +202,11 @@ class EditorSession(QObject):
             self.tool_changed.emit(tool)
 
     def selected_clips(self) -> list[Clip]:
-        tl = self.timeline
-        return [c for t in tl.tracks for c in t.clips if c.id in self.selection] if tl else []
+        """Asked many times after each edit by commands and panels, so the last answer is kept."""
+        tl, sel = self.timeline, self.selection
+        if self._picked[0] is not tl or self._picked[1] is not sel:
+            self._picked = (tl, sel, [c for t in tl.tracks for c in t.clips if c.id in sel] if tl and sel else [])
+        return list(self._picked[2])
 
     def current_clip(self) -> Clip | None:
         """What the inspector and grading work on: the selected clip, else the best one at the playhead.

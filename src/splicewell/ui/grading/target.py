@@ -6,6 +6,7 @@ edits of effects on the current node go through it, so the panels hold no projec
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any
@@ -145,9 +146,12 @@ class GradeTarget(QObject):
             return None
         tracks = [t for t in tl.video_tracks() if here is None or any(c.id == here.id for c in t.clips)]
         at = here.start if here else self.session.playhead
-        clips = sorted((c for t in tracks for c in t.clips), key=lambda c: c.start)
-        near = [c for c in clips if (c.start > at if way > 0 else c.start < at)]
-        return (near[0] if way > 0 else near[-1]) if near else None
+        near = []  # the nearest on each track, which keeps its clips in order
+        for t in tracks:
+            i = bisect_right(t.clips, at, key=lambda c: c.start) if way > 0 else bisect_left(t.clips, at, key=lambda c: c.start) - 1
+            if 0 <= i < len(t.clips):
+                near.append(t.clips[i])
+        return (min if way > 0 else max)(near, key=lambda c: c.start, default=None)
 
     @property
     def active(self) -> bool:

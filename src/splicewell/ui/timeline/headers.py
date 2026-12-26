@@ -85,7 +85,8 @@ class TrackHeaders(QWidget):
         self._meters = QTimer(self)
         self._meters.setInterval(40)
         self._meters.timeout.connect(self._read_meters)
-        self.view.changed.connect(self.update)
+        self._drawn: tuple = ()  # the rows and the scroll last seen, since zooming and scrolling sideways change nothing here
+        self.view.changed.connect(self._view_changed)
         ctrl.targets_changed.connect(self.update)
         self.session.selection_changed.connect(self.update)
         self.session.timeline_changed.connect(lambda _i: self.time.show_playhead())
@@ -93,6 +94,12 @@ class TrackHeaders(QWidget):
 
     def sizeHint(self) -> QSize:
         return QSize(WIDTH, 200)
+
+    def _view_changed(self) -> None:
+        now = (self.view.rows, self.view.y, self.view.height)
+        if not self._drawn or now[0] is not self._drawn[0] or now[1:] != self._drawn[1:]:
+            self._drawn = now
+            self.update()
 
     # ---- where the parts are
     def parts(self, row: Row) -> dict[str, QRect]:

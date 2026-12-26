@@ -30,6 +30,7 @@ from .ops_core import (
     SLACK,
     Sources,
     Work,
+    at_start,
     clamp_fades,
     cut_clip,
     handles,
@@ -108,7 +109,7 @@ def move_clips(tl: Timeline, ids: Iterable[str], dframes: int, dtrack: int = 0, 
             at = at if at <= a else max(a, at - (b - a))
         w.open_gap(at, e0 - s0, set(to.values()), only=touched)
         dframes = at - s0
-    placed = [(to[tid], replace(c, start=c.start + dframes)) for tid, c in moving.values()]
+    placed = [(to[tid], at_start(c, c.start + dframes)) for tid, c in moving.values()]
     for tid, c in placed:
         w.clear(tid, c.start, c.end)
     w.relink()

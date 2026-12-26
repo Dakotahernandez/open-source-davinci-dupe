@@ -34,6 +34,7 @@ WARM = 0.35  # seconds decoded and thrown away after a seek, so the decoder has 
 SKIP_AHEAD = 6.0  # decode on instead of seeking when the target is this close, in seconds
 ATTACHED_PICTURE = 0x400
 WRAP = 2.0**33 / 90000  # transport stream clocks start over after this many seconds
+MOST_OPEN = 12  # files that keep their decoders. Systems let a program open a few hundred, some only 256
 RETRY = 3.0  # seconds before a file that failed to open is tried again
 
 _SCALE = {"u1": 128.0, "i2": 32768.0, "i4": 2147483648.0, "i8": 9223372036854775808.0}
@@ -233,18 +234,36 @@ class SoundFile:
         self.start = r.pos  # may be before or after 0, see the module text
         self.end: int | None = None  # exact, once decoding reached it
         self._readers = [r]
+        self.closed = False
 
     def close(self) -> None:
         with self.lock:
-            for r in self._readers:
-                r.close()
-            self._readers.clear()
+            self.closed = True
+            self._rest()
+
+    def rest(self) -> bool:
+        """Let go of the file on disk until it is needed again. False when it is in use now."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            self._rest()
+            return True
+        finally:
+            self.lock.release()
+
+    def _rest(self) -> None:
+        for r in self._readers:
+            r.close()
+        self._readers.clear()
+
 
     def decode(self, piece: int, keep: Callable[[int, np.ndarray], None]) -> np.ndarray:
         """Decode ``piece``. Whole pieces passed on the way are given to ``keep`` too."""
         ch = len(self.names)
         a, b = piece * PIECE, (piece + 1) * PIECE
         out = np.zeros((PIECE, ch), np.float32)
+        if self.closed:  # replaced or relinked while this was asked for
+            return out
         if b <= self.start or (self.end is not None and a >= self.end):
             return out
         near = [r for r in self._readers if 0 <= a - r.pos <= SKIP_AHEAD * self.rate or (r.pos == self.start and a <= r.pos < b)]
@@ -339,6 +358,7 @@ class AudioSource:
     def __init__(self, cache_bytes: int = 384 * 1024 * 1024):
         self._lock = threading.Lock()
         self._files: dict[str, SoundFile] = {}
+        self._used: OrderedDict[str, None] = OrderedDict()  # files that were decoded from, the latest last
         self._broken: dict[str, float] = {}
         self._cache: OrderedDict[tuple[str, int], np.ndarray] = OrderedDict()
         self._bytes, self._limit = 0, cache_bytes
@@ -364,12 +384,26 @@ class AudioSource:
             other = self._files.setdefault(path, f)
         if other is not f:
             f.close()
+        else:
+            self._touch(f)
         return other
 
-    def _put(self, key: tuple[str, int], x: np.ndarray) -> None:
-        x.setflags(write=False)
+    def _touch(self, f: SoundFile) -> None:
+        """``f`` was opened or decoded from. The files unused for longest let go of theirs."""
         with self._lock:
-            if key in self._cache:
+            self._used[f.path] = None
+            self._used.move_to_end(f.path)
+            old = [self._files[p] for p in list(self._used)[:-MOST_OPEN] if p in self._files]
+        for g in old:
+            if g.rest():
+                with self._lock:
+                    self._used.pop(g.path, None)
+
+    def _put(self, f: SoundFile, k: int, x: np.ndarray) -> None:
+        x.setflags(write=False)
+        key = (f.path, k)
+        with self._lock:
+            if key in self._cache or self._files.get(f.path) is not f:  # or it was replaced meanwhile
                 return
             self._cache[key] = x
             self._bytes += x.nbytes
@@ -387,15 +421,19 @@ class AudioSource:
         key = (f.path, k)
         x = self._get(key)
         if x is None:
+            made = False
             with f.lock:
                 x = self._get(key)
                 if x is None:
                     try:
-                        x = f.decode(k, lambda i, b: self._put((f.path, i), b))
-                    except (av.error.FFmpegError, OSError) as e:
+                        x = f.decode(k, lambda i, b: self._put(f, i, b))
+                    except (av.error.FFmpegError, OSError, IndexError, ValueError) as e:
                         log.warning("decoding %s failed: %s", f.path, e)
                         x = np.zeros((PIECE, len(f.names)), np.float32)
-                    self._put(key, x)
+                    self._put(f, k, x)
+                    made = True
+            if made:
+                self._touch(f)
         return x
 
     def _outside(self, f: SoundFile, k: int) -> bool:
@@ -481,6 +519,7 @@ class AudioSource:
         """Drop a file that was replaced on disk or relinked."""
         with self._lock:
             f = self._files.pop(path, None)
+            self._used.pop(path, None)
             self._broken.pop(path, None)
             for key in [k for k in self._cache if k[0] == path]:
                 self._bytes -= self._cache.pop(key).nbytes

@@ -54,25 +54,9 @@ def install(session, services) -> None:
         checked=lambda: services.settings["playback.idle_cache"])
     add("playback.scrub_sound", "Sound while scrubbing", flip("playback.scrub_sound"), "", "quality",
         checked=lambda: services.settings["playback.scrub_sound"])
-    services.settings.on_change(lambda key, _v: use_settings(services, a) if key.startswith(("playback.", "audio.")) else None)
-    use_settings(services, a)
+    services.settings.on_change(lambda key, _v: a.refresh() if key.startswith("playback.") else None)
     services.player.loop_changed.connect(lambda _on: sync(services))
     services.player.quality_changed.connect(a.refresh)
-
-
-def use_settings(services, actions=None) -> None:
-    """Give the person's playback settings to both players."""
-    st = services.settings
-    for p in services.player.peers:
-        p.store.budget = st["playback.cache_mb"] * 1024 * 1024 // (4 if p is services.player else 16)  # the rest is for decoding
-        p.scrub_sound, p.cache_when_idle = st["playback.scrub_sound"], st["playback.idle_cache"]
-        if p.quality != st["playback.quality"]:
-            p.quality = st["playback.quality"]
-        if p.sound is not None and p.sound.device is not None:
-            p.sound.device.volume = (st["playback.volume"] / 100) ** 2  # even steps to the ear
-            p.sound.device.set_device(st["audio.device"] or None)
-    if actions is not None:
-        actions.refresh()
 
 
 def sync(services) -> None:

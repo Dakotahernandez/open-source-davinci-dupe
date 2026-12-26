@@ -24,7 +24,7 @@ from ...model.timecode import format_tc
 from ...model.types import Clip, Track, Transition
 from ..theme import TAGS, color
 from ..widgets import BoolField, sync_for
-from ..widgets.paths import find_owner, is_locked, update_owner
+from ..widgets.paths import find_owner, index, is_locked, update_owner
 from .clip_pages import AudioPage, VideoPage
 from .commands import register
 from .common import Page, Targets, targets_of
@@ -283,6 +283,7 @@ class InspectorPanel(QWidget):
     def _state(self) -> tuple:
         """The parts of the project the open page depends on. Compared with ``is``."""
         tl, t = self.session.timeline, self.targets
+        index(tl)
         if t.kind == "timeline":
             return (tl,)
         # The media list matters to the file page, and settings such as frame rate to all.

@@ -27,11 +27,7 @@ def install(session, services) -> None:
     def has_sound() -> bool:
         return tl() is not None and any(t.clips for t in tl().audio_tracks())
 
-    def add_track() -> None:
-        session.edit_timeline("Add sound track", lambda t: ops.add_track(t, "audio"))
-
     add("sound.record", "Record voice...", lambda: record_voice(session, services), menu="Sound", group="new", enabled=lambda: tl() is not None)
-    add("sound.track", "Add sound track", add_track, menu="Sound", group="new", enabled=lambda: tl() is not None)
     add("sound.tone", "Insert test tone", lambda: insert_generator(session, "audio.tone"), menu="Sound", group="new",
         enabled=lambda: tl() is not None)
     add("sound.noise", "Insert noise", lambda: insert_generator(session, "audio.noise"), menu="Sound", group="new",
