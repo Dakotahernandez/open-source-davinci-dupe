@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "splicewell"
+version = "0.1.0"
+description = "Splicewell, a desktop video editor for cutting, grading, mixing and exporting"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "PySide6-Essentials>=6.8",
+  "av>=14",
+  "numpy>=2.0",
+  "scipy>=1.14",
+  "wgpu>=0.22",
+  "sounddevice>=0.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-qt>=4.4", "pytest-xdist>=3.6", "ruff>=0.8", "pyinstaller>=6.10"]
+
+[project.scripts]
+splicewell = "splicewell.__main__:main"
+
+[project.gui-scripts]
+splicewell-gui = "splicewell.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/splicewell"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q --strict-markers"
+markers = [
+  "slow: takes more than a few seconds",
+  "gpu: needs a wgpu adapter (software adapters count)",
+  "e2e: full import to export runs",
+]
+qt_api = "pyside6"
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+include = ["src/**/*.py", "tests/**/*.py", "packaging/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "E741", "B008", "E702", "E701"]

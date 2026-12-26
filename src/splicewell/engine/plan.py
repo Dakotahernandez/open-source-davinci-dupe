@@ -1,0 +1,195 @@
+"""Turns a project and a frame number into a FramePlan: what to draw, with plain numbers only.
+
+The planner knows the model and no pixels. The renderers know pixels and no model. Both the
+CPU and the GPU renderer take the same plan, and so do the preview and the export.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Any
+
+from ..effects import registry
+from ..model.params import evaluate
+from ..model.types import Clip, EffectInstance, Grade, Project, Timeline, Track, source_time
+
+
+@dataclass(frozen=True, slots=True)
+class FxPlan:
+    type: str
+    params: dict[str, Any]  # plain values
+
+
+@dataclass(frozen=True, slots=True)
+class NodePlan:
+    id: str
+    effects: tuple[FxPlan, ...]
+    matte: tuple[FxPlan, ...]
+    invert_matte: bool
+    inputs: tuple[str, ...]
+    mix: str
+    opacity: float
+
+
+@dataclass(frozen=True, slots=True)
+class TransformPlan:
+    x: float = 0.0
+    y: float = 0.0
+    scale_x: float = 1.0
+    scale_y: float = 1.0
+    rotation: float = 0.0
+    anchor_x: float = 0.0
+    anchor_y: float = 0.0
+    crop: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)  # left right top bottom
+    crop_soft: float = 0.0
+    flip_h: bool = False
+    flip_v: bool = False
+    fit: str = "fit"
+
+
+@dataclass(frozen=True, slots=True)
+class LayerPlan:
+    clip_id: str
+    source: str  # "media" | "generator" | "adjustment" | "group"
+    path: str = ""
+    media_id: str = ""
+    media_kind: str = ""
+    time: Fraction = Fraction(0)  # source seconds
+    native: tuple[int, int] = (0, 0)  # upright size of the source file's picture
+    retime: str = "nearest"
+    generator: FxPlan | None = None
+    group: FramePlan | None = None
+    effects: tuple[FxPlan, ...] = ()
+    grade: tuple[NodePlan, ...] = ()
+    transform: TransformPlan = field(default_factory=TransformPlan)
+    opacity: float = 1.0
+    blend: str = "normal"
+    frame: float = 0.0  # frames since the clip's start
+    duration: int = 1
+    seed: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TransitionPlan:
+    type: str
+    params: dict[str, Any]
+    progress: float
+    a: LayerPlan | None
+    b: LayerPlan | None
+
+
+@dataclass(frozen=True, slots=True)
+class FramePlan:
+    width: int  # timeline size; a renderer may draw it smaller
+    height: int
+    fps: Fraction
+    frame: int
+    items: tuple[LayerPlan | TransitionPlan, ...] = ()  # bottom to top
+    grade: tuple[NodePlan, ...] = ()
+    background: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+
+
+def fx_plans(effects: tuple[EffectInstance, ...], frame: float) -> tuple[FxPlan, ...]:
+    out = []
+    for e in effects:
+        d = registry.get(e.type)
+        if not e.enabled or d is None:
+            continue
+        params = registry.resolve(e, frame)
+        if d.identity and d.identity(params):
+            continue
+        out.append(FxPlan(e.type, params))
+    return tuple(out)
+
+
+def grade_plan(grade: Grade, frame: float) -> tuple[NodePlan, ...]:
+    if not grade.enabled:
+        return ()
+    nodes = []
+    for n in grade.nodes:
+        # A switched-off node still passes its input on, so later nodes keep their wiring.
+        nodes.append(NodePlan(
+            n.id, fx_plans(n.effects, frame) if n.enabled else (), fx_plans(n.matte, frame) if n.enabled else (),
+            n.invert_matte, n.inputs, n.mix, n.opacity,
+        ))
+    return tuple(nodes) if any(n.effects or n.mix != "serial" for n in nodes) else ()
+
+
+def _transform(clip: Clip, f: float) -> TransformPlan:
+    t = clip.transform
+    ev = evaluate
+    return TransformPlan(
+        ev(t.x, f), ev(t.y, f), ev(t.scale_x, f), ev(t.scale_y, f), ev(t.rotation, f), ev(t.anchor_x, f),
+        ev(t.anchor_y, f), (ev(t.crop_left, f), ev(t.crop_right, f), ev(t.crop_top, f), ev(t.crop_bottom, f)),
+        ev(t.crop_soft, f), t.flip_h, t.flip_v, t.fit,
+    )
+
+
+def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxies: bool = False, depth: int = 0) -> LayerPlan | None:
+    """The layer for ``clip`` at absolute timeline ``frame``, which may lie in its handles."""
+    f = frame - clip.start
+    opacity = float(evaluate(clip.opacity, f))
+    if clip.fade_in and f < clip.fade_in:
+        opacity *= max(0.0, (f + 1) / (clip.fade_in + 1))
+    if clip.fade_out and f >= clip.duration - clip.fade_out:
+        opacity *= max(0.0, (clip.duration - f) / (clip.fade_out + 1))
+    common = dict(
+        clip_id=clip.id, effects=fx_plans(clip.effects, f), grade=grade_plan(clip.grade, f),
+        transform=_transform(clip, f), opacity=opacity, blend=clip.blend_mode, frame=f, duration=clip.duration,
+        seed=int(clip.id[:8], 16) if all(ch in "0123456789abcdef" for ch in clip.id[:8]) and clip.id else 0,
+    )
+    if clip.kind == "adjustment":
+        return LayerPlan(source="adjustment", **common)
+    if clip.kind in ("title", "generator"):
+        if clip.generator is None:
+            return None
+        return LayerPlan(source="generator", generator=FxPlan(clip.generator.type, registry.resolve(clip.generator, f)), **common)
+    if clip.kind == "compound":
+        inner = project.timeline(clip.timeline_id)
+        if inner is None or depth > 8:
+            return None
+        t = source_time(clip, f, tl.fps)
+        return LayerPlan(source="group", group=plan_frame(project, inner.id, int(t * inner.fps), use_proxies, depth + 1), **common)
+    item = project.media_item(clip.media_id)
+    if item is None or item.video is None:
+        return None
+    path = item.proxy_path if use_proxies and item.proxy_path else item.path
+    return LayerPlan(source="media", path=path, media_id=item.id, media_kind=item.kind,
+                     native=(item.video.width, item.video.height), time=source_time(clip, f, tl.fps), retime=clip.retime_quality, **common)
+
+
+def _track_item(project, tl, track: Track, frame: int, use_proxies: bool, depth: int):
+    for tr in track.transitions:
+        if tr.start <= frame < tr.end:
+            a = next((c for c in track.clips if c.id == tr.clip_a and c.enabled), None)
+            b = next((c for c in track.clips if c.id == tr.clip_b and c.enabled), None)
+            pa = layer_plan(project, tl, a, frame, use_proxies, depth) if a else None
+            pb = layer_plan(project, tl, b, frame, use_proxies, depth) if b else None
+            inst = EffectInstance(tr.type, tr.params)
+            return TransitionPlan(tr.type, registry.resolve(inst, frame - tr.start), (frame - tr.start + 1) / (tr.duration + 1), pa, pb)
+    for c in track.clips:
+        if c.start <= frame < c.end:
+            return layer_plan(project, tl, c, frame, use_proxies, depth) if c.enabled else None
+    return None
+
+
+def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool = False, depth: int = 0) -> FramePlan:
+    tl = project.timeline(timeline_id)
+    if tl is None:
+        raise KeyError(timeline_id)
+    tracks = tl.video_tracks()
+    solo = any(t.solo for t in tracks)
+    items = []
+    for t in tracks:
+        if t.muted or (solo and not t.solo):
+            continue
+        item = _track_item(project, tl, t, frame, use_proxies, depth)
+        if item is not None:
+            items.append(item)
+    bg = tl.background if depth == 0 else (0.0, 0.0, 0.0, 0.0)
+    return FramePlan(tl.width, tl.height, tl.fps, frame, tuple(items), grade_plan(tl.grade, frame), bg)
+
+
+__all__ = ["FramePlan", "FxPlan", "LayerPlan", "NodePlan", "TransformPlan", "TransitionPlan", "plan_frame", "layer_plan",
+           "grade_plan", "fx_plans"]

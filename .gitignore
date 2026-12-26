@@ -10,3 +10,13 @@ media/*.mkv
 media/*.png
 media/*.jpg
 media/*.webm
+
+# Splicewell editor
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.venv/
