@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import base64
 import importlib
 import importlib.util
 import logging
+import sys
+from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QByteArray, Qt, QTimer
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
+    QMenu,
+    QMenuBar,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -19,7 +26,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME
+from .. import APP_NAME, PROJECT_SUFFIX
+from .documents import Documents
+from .jobs_view import JobsButton
+from .menus import MenuBuilder
+from .notices import Notices
 from .pages import PAGES, PANELS, PageSpec
 from .services import Services
 from .session import EditorSession
@@ -42,62 +53,112 @@ class MainWindow(QMainWindow):
         self.session = session or EditorSession()
         self.services = services or Services()
         self.services.attach(self.session)
-        self.panels: dict[str, QWidget] = {}
-        self._slots: dict[tuple[str, str], tuple[QTabWidget | QVBoxLayout, int]] = {}
+        self.settings = self.services.settings
+        self.panels: dict[str, QWidget | None] = {}
+        self._slots: dict[tuple[str, str], tuple[QVBoxLayout, QTabWidget]] = {}
+        self._outer: dict[str, QSplitter] = {}
+        self._closing = False
+        self.setAcceptDrops(True)
         self.resize(1600, 950)
+
+        self.notices = Notices(self)
+        self.services.notify = self.notices.show_notice
+        self.services.jobs.job_failed.connect(lambda j: self.services.notify(f"{j.title} failed: {j.error}", "error"))
+        self.documents = self.services.documents = Documents(self.session, self.services, self)
+        self.services.actions.overrides = self.settings["keys"]
+
+        self._build_header()
         self.stack = QStackedWidget()
-        self._bar = QWidget()
-        bar = QHBoxLayout(self._bar)
-        bar.setContentsMargins(8, 4, 8, 4)
-        bar.addStretch(1)
+        for page in PAGES:
+            w = self._build(page)
+            if w is not None:
+                self._pages[page.id] = w
+                self.stack.addWidget(w)
+                self._add_page_button(page)
+        self.setCentralWidget(self.stack)
+        self._build_status()
+        self._default_layout = {pid: self._layout_of(pid) for pid in self._pages}
+        self._commands()
+
+        self._refresh = QTimer(self, singleShot=True, interval=40)
+        self._refresh.timeout.connect(self.services.actions.refresh)
+        s = self.session
+        for sig in (s.selection_changed, s.media_selection_changed, s.project_changed, s.timeline_changed,
+                    s.playhead_changed, s.project_opened, s.node_changed, s.tool_changed, s.dirty_changed):
+            sig.connect(self._refresh_soon)
+        s.status.connect(self.show_status)
+        s.page_requested.connect(self.show_page)
+        s.dirty_changed.connect(lambda _d: self._title())
+        s.project_opened.connect(self._title)
+        s.project_opened.connect(self._report_missing)
+        s.timeline_changed.connect(lambda _t: self._timeline_info())
+        s.project_changed.connect(lambda _a, _b: self._timeline_info())
+        self.documents.recent_changed.connect(self._title)
+        self._title()
+        self._timeline_info()
+        if self._pages:
+            first = self.settings["window.page"]
+            self.show_page(first if first in self._pages else next(iter(self._pages)))
+        self._restore()
+        self.menus.build()
+
+    # ---- parts
+    def _build_header(self) -> None:
+        native = sys.platform == "darwin"
+        self.menu_bar = QMenuBar(None if native else self)
+        self.menus = MenuBuilder(self.menu_bar, self.services.actions, self)
+        header = QWidget()
+        header.setObjectName("header")
+        lay = QHBoxLayout(header)
+        lay.setContentsMargins(4, 0, 8, 0)
+        lay.setSpacing(2)
+        if native:
+            self.setMenuBar(self.menu_bar)
+        else:
+            lay.addWidget(self.menu_bar)
+        lay.addStretch(1)
+        self._page_box = QHBoxLayout()
+        self._page_box.setSpacing(2)
+        lay.addLayout(self._page_box)
+        lay.addStretch(1)
         self._group = QButtonGroup(self)
         self.page_buttons: dict[str, QPushButton] = {}
         self._pages: dict[str, QWidget] = {}
-        for page in PAGES:
-            w = self._build(page)
-            if w is None:
-                continue
-            self._pages[page.id] = w
-            self.stack.addWidget(w)
-            b = QPushButton(page.title, checkable=True)
-            b.clicked.connect(lambda _=False, pid=page.id: self.show_page(pid))
-            self._group.addButton(b)
-            self.page_buttons[page.id] = b
-            bar.addWidget(b)
-        bar.addStretch(1)
-        root = QWidget()
-        lay = QVBoxLayout(root)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-        lay.addWidget(self.stack, 1)
-        lay.addWidget(self._bar)
-        self.setCentralWidget(root)
-        self.session.status.connect(lambda t: self.statusBar().showMessage(t, 6000))
-        self.session.page_requested.connect(self.show_page)
-        self.session.dirty_changed.connect(lambda _d: self._title())
-        self.session.project_opened.connect(self._title)
-        self._title()
-        if self._pages:
-            self.show_page(next(iter(self._pages)))
+        self.header = header
+        if native:
+            bar = self.addToolBar("Pages")
+            bar.setMovable(False)
+            bar.toggleViewAction().setVisible(False)
+            header.setMinimumWidth(400)
+            bar.addWidget(header)
+        else:
+            self.setMenuWidget(header)
+        self.setContextMenuPolicy(Qt.NoContextMenu)
 
-    def _title(self) -> None:
-        self.setWindowTitle(f"{self.session.project.name}[*] - {APP_NAME}")
-        self.setWindowModified(self.session.dirty)
+    def _add_page_button(self, page: PageSpec) -> None:
+        b = QPushButton(page.title, checkable=True)
+        b.setProperty("role", "page")
+        b.setFocusPolicy(Qt.NoFocus)
+        b.clicked.connect(lambda _=False, pid=page.id: self.show_page(pid))
+        self._group.addButton(b)
+        self.page_buttons[page.id] = b
+        self._page_box.addWidget(b)
 
-    def panel(self, pid: str) -> QWidget | None:
-        if pid not in self.panels:
-            try:
-                self.panels[pid] = importlib.import_module(PANELS[pid].module).create(self.session, self.services)
-            except Exception:
-                log.exception("panel %s did not start", pid)
-                self.panels[pid] = None
-        return self.panels[pid]
+    def _build_status(self) -> None:
+        bar = self.statusBar()
+        bar.setSizeGripEnabled(False)
+        self.info = QLabel()
+        self.info.setProperty("role", "dim")
+        self.jobs_button = JobsButton(self.services.jobs)
+        bar.addPermanentWidget(self.jobs_button)
+        bar.addPermanentWidget(self.info)
 
     def _build(self, page: PageSpec) -> QWidget | None:
         have = {p for row in page.rows for cell, _ in row for p in cell if _available(PANELS[p].module)}
         if not have:
             return None
         outer = QSplitter(Qt.Vertical)
+        outer.setChildrenCollapsible(False)
         sizes = []
         for row, height in zip(page.rows, page.heights, strict=True):
             cells = [([p for p in ids if p in have], width) for ids, width in row]
@@ -105,15 +166,17 @@ class MainWindow(QMainWindow):
             if not cells:
                 continue
             inner = QSplitter(Qt.Horizontal)
+            inner.setChildrenCollapsible(False)
             for ids, _w in cells:
                 tabs = QTabWidget()
                 tabs.setDocumentMode(True)
+                tabs.tabBar().setDrawBase(False)
                 tabs.tabBar().setVisible(len(ids) > 1)
-                for i, pid in enumerate(ids):
+                for pid in ids:
                     holder = QWidget()
                     QVBoxLayout(holder).setContentsMargins(0, 0, 0, 0)
                     tabs.addTab(holder, PANELS[pid].title)
-                    self._slots[page.id, pid] = (holder.layout(), i)
+                    self._slots[page.id, pid] = (holder.layout(), tabs)
                 if "viewer" in ids:
                     tabs.setCurrentIndex(ids.index("viewer"))
                 inner.addWidget(tabs)
@@ -121,7 +184,110 @@ class MainWindow(QMainWindow):
             outer.addWidget(inner)
             sizes.append(height * 9)
         outer.setSizes(sizes)
+        self._outer[page.id] = outer
         return outer
+
+    # ---- commands
+    def _commands(self) -> None:
+        a, d, s = self.services.actions, self.documents, self.session
+        a.add("file.new", "New project", lambda: d.new(), "Ctrl+N", "File", "new")
+        a.add("file.open", "Open project...", d.open_dialog, "Ctrl+O", "File", "open")
+        self.menus.add_submenu("File", "file.open", "Open recent", self._fill_recent)
+        a.add("file.save", "Save", lambda: d.save(), "Ctrl+S", "File", "save")
+        a.add("file.save_as", "Save as...", lambda: d.save_as(), "Ctrl+Shift+S", "File", "save")
+        a.add("file.save_copy", "Save a copy...", d.save_copy, "", "File", "save")
+        a.add("file.close", "Close project", d.close_project, "Ctrl+Shift+W", "File", "close")
+        a.add("file.quit", "Quit", self.close, "Ctrl+Q", "File", "quit")
+        a.add("edit.undo", "Undo", s.undo, "Ctrl+Z", "Edit", "undo", enabled=self._undo_state)
+        a.add("edit.redo", "Redo", s.redo, "Ctrl+Shift+Z", "Edit", "undo", enabled=self._redo_state)
+        for i, pid in enumerate(self._pages, 1):
+            title = next(p.title for p in PAGES if p.id == pid)
+            a.add(f"view.page_{pid}", f"{title} page", lambda pid=pid: self.show_page(pid), f"Shift+{i}", "View", "pages",
+                  checked=lambda pid=pid: self.page == pid)
+        a.add("view.fullscreen", "Full screen window", self.toggle_fullscreen, "F11", "View", "layout",
+              checked=self.isFullScreen)
+        a.add("view.reset_layout", "Reset layout of this page", lambda: self.reset_layout(self.page), "", "View", "layout")
+        a.add("view.reset_layouts", "Reset layout of every page", self.reset_layout, "", "View", "layout")
+        a.changed.connect(self._adopt)
+        self._adopt()
+
+    def _undo_state(self) -> bool:
+        t = self.session.undo_label()
+        self.services.actions["edit.undo"].setText(f"Undo {t[:1].lower()}{t[1:]}" if t else "Undo")
+        return bool(t)
+
+    def _redo_state(self) -> bool:
+        t = self.session.redo_label()
+        self.services.actions["edit.redo"].setText(f"Redo {t[:1].lower()}{t[1:]}" if t else "Redo")
+        return bool(t)
+
+    def _adopt(self) -> None:
+        """Commands work from the window itself too, so those outside the menus keep their shortcuts."""
+        have = set(self.actions())
+        for c in self.services.actions.commands.values():
+            if c.action not in have:
+                self.addAction(c.action)
+
+    def _refresh_soon(self, *_a) -> None:
+        if not self._refresh.isActive():
+            self._refresh.start()
+
+    def _fill_recent(self, menu: QMenu) -> None:
+        menu.clear()
+        for p in self.documents.recent():
+            path = Path(p)
+            act = menu.addAction(f"{path.stem}   ({path.parent.name})".replace("&", "&&"))
+            act.setToolTip(p)
+            act.triggered.connect(lambda _=False, p=p: self.documents.open(p))
+        if menu.isEmpty():
+            menu.addAction("No recent projects").setEnabled(False)
+        else:
+            menu.addSeparator()
+            act = QAction("Clear this list", menu)
+            act.triggered.connect(lambda _=False: self.documents.forget_recent())
+            menu.addAction(act)
+
+    # ---- state shown in the frame
+    def _title(self) -> None:
+        self.setWindowTitle(f"{self.documents.title}[*] - {APP_NAME}")
+        self.setWindowFilePath(self.session.path)
+        self.setWindowTitle(f"{self.documents.title}[*] - {APP_NAME}")
+        self.setWindowModified(self.session.dirty)
+
+    def _timeline_info(self) -> None:
+        tl = self.session.timeline
+        self.info.setText(f"{tl.name}   {tl.width} x {tl.height}   {round(float(tl.fps), 3):g} fps" if tl else "")
+
+    def show_status(self, text: str) -> None:
+        self.statusBar().showMessage(text, 6000)
+
+    def _report_missing(self) -> None:
+        """Look for lost media off the UI thread, since a sleeping drive can take seconds."""
+        from ..projectio.store import media_exists
+
+        project = self.session.project
+        if not project.media:
+            return
+
+        def done(n: int) -> None:
+            if n and project.id == self.session.project.id:
+                self.services.notify(f"{n} media file{'s are' if n > 1 else ' is'} missing. Clips that use "
+                                     f"{'them' if n > 1 else 'it'} show nothing until {'they are' if n > 1 else 'it is'} found.")
+
+        self.services.jobs.run("Looking for media", lambda _j: sum(not media_exists(m.path) for m in project.media),
+                               done, lambda _m: None, quiet=True, own_thread=True)
+
+    # ---- panels and pages
+    def panel(self, pid: str) -> QWidget | None:
+        if pid not in self.panels:
+            try:
+                self.panels[pid] = importlib.import_module(PANELS[pid].module).create(self.session, self.services)
+            except Exception as e:
+                log.exception("panel %s did not start", pid)
+                self.panels[pid] = None
+                self.services.notify(f"The {PANELS[pid].title.lower()} panel could not start ({type(e).__name__}). "
+                                     "The rest of the app works. The log has the details.", "error")
+        return self.panels[pid]
 
     @property
     def page(self) -> str:
@@ -130,15 +296,97 @@ class MainWindow(QMainWindow):
     def show_page(self, page_id: str) -> None:
         if page_id not in self._pages:
             return
-        for (pg, pid), (layout, _i) in self._slots.items():
+        for (pg, pid), (layout, tabs) in self._slots.items():
             if pg == page_id:
                 w = self.panel(pid)
-                if w is not None and w.parentWidget() is not layout.parentWidget():
+                if w is None:
+                    i = tabs.indexOf(layout.parentWidget())
+                    if i >= 0:
+                        tabs.setTabVisible(i, False)
+                elif w.parentWidget() is not layout.parentWidget():
                     layout.addWidget(w)
                     w.show()
         self.stack.setCurrentWidget(self._pages[page_id])
         self.page_buttons[page_id].setChecked(True)
+        self._refresh_soon()
 
+    def show_panel(self, pid: str) -> None:
+        """Bring a panel to the front, on this page if it is there, else on the first page that has it."""
+        page = self.page if (self.page, pid) in self._slots else next((pg for pg, p in self._slots if p == pid), "")
+        if page:
+            self.show_page(page)
+            layout, tabs = self._slots[page, pid]
+            tabs.setCurrentWidget(layout.parentWidget())
+
+    # ---- layout
+    def _layout_of(self, page_id: str) -> dict:
+        outer = self._outer[page_id]
+        rows = [outer.widget(i) for i in range(outer.count())]
+        return {"heights": outer.sizes(), "widths": [r.sizes() for r in rows],
+                "tabs": [[r.widget(k).currentIndex() for k in range(r.count())] for r in rows]}
+
+    def _set_layout(self, page_id: str, d: dict) -> None:
+        outer = self._outer[page_id]
+        rows = [outer.widget(i) for i in range(outer.count())]
+        try:
+            if [len(x) for x in d["widths"]] != [r.count() for r in rows] or len(d["heights"]) != len(rows):
+                return  # saved by a version with other panels
+            outer.setSizes(d["heights"])
+            for r, widths, tabs in zip(rows, d["widths"], d["tabs"], strict=True):
+                r.setSizes(widths)
+                for k, t in enumerate(tabs):
+                    if 0 <= t < r.widget(k).count():
+                        r.widget(k).setCurrentIndex(t)
+        except (KeyError, TypeError, ValueError):
+            log.info("saved layout of %s not used", page_id)
+
+    def reset_layout(self, page_id: str = "") -> None:
+        for pid in [page_id] if page_id else list(self._pages):
+            self._set_layout(pid, self._default_layout[pid])
+        saved = self.settings["window.layout"]
+        self.settings.set("window.layout", {k: v for k, v in saved.items() if page_id and k != page_id})
+
+    def _restore(self) -> None:
+        geo = self.settings["window.geometry"]
+        if geo:
+            self.restoreGeometry(QByteArray(base64.b64decode(geo)))
+        for pid, d in self.settings["window.layout"].items():
+            if pid in self._outer and isinstance(d, dict):
+                self._set_layout(pid, d)
+
+    def _remember(self) -> None:
+        self.settings.set("window.geometry", base64.b64encode(self.saveGeometry().data()).decode())
+        self.settings.set("window.layout", {pid: self._layout_of(pid) for pid in self._pages})
+        self.settings.set("window.page", self.page)
+
+    def toggle_fullscreen(self) -> None:
+        self.setWindowState(self.windowState() ^ Qt.WindowFullScreen)
+
+    # ---- files dropped on the window
+    def dragEnterEvent(self, e) -> None:
+        if _project_in(e.mimeData()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        path = _project_in(e.mimeData())
+        if path:
+            e.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self.documents.open(path))
+
+    # ---- the end
     def closeEvent(self, e) -> None:
-        self.services.close()
+        if not self._closing:
+            if not self.documents.may_discard():
+                e.ignore()
+                return
+            self._closing = True
+            self._remember()
+            self.documents.close()
+            self.services.close()
         super().closeEvent(e)
+
+
+def _project_in(mime) -> str:
+    urls = mime.urls() if mime.hasUrls() else []
+    paths = [u.toLocalFile() for u in urls if u.isLocalFile()]
+    return next((p for p in paths if p.lower().endswith(PROJECT_SUFFIX)), "")

@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("SPLICEWELL_CACHE", tempfile.mkdtemp(prefix="splicewell-test-"))
+os.environ["SPLICEWELL_HOME"] = tempfile.mkdtemp(prefix="splicewell-test-")  # never the person's own settings
 sys.path.insert(0, str(Path(__file__).parent))
 
 import pytest  # noqa: E402

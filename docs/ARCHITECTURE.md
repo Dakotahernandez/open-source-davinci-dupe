@@ -40,6 +40,24 @@ ui/          session.py (the shared state), pages.py (layout), one folder for ea
 9. **Original work only.** Similar workflow to other editors is fine. Their names, code, icons,
    artwork and text are not.
 
+## What the shell gives every panel
+
+* `services.actions.add(id, label, fn, shortcut, menu, group, enabled=, visible=, checked=, icon=)` puts a
+  command in the menus, the command search and the shortcut editor. `menu` may name a submenu
+  ("Clip/Speed"). `enabled` and friends are asked again after edits and selection changes, so keep
+  them quick. The first command on a shortcut keeps it, and the log names the second.
+* `services.jobs.run(title, work, done=, failed=)` runs `work(job)` on a worker thread. Call
+  `job.report(0..1, "detail")` as it goes and `job.check()` where it can stop. `done(result)` runs on
+  the UI thread. Work with a thread of its own uses `job = services.jobs.add(title, cancel=fn)`, then
+  `job.report`, and `job.finish(result)` or `job.fail(message)`. All of it shows in the status bar with
+  progress and a cancel button. An error without a `failed` handler becomes a notice.
+* `services.notify(text, level="info"|"warn"|"error", action="", do=None)` shows a note in the corner
+  that stops nobody. `session.status.emit(text)` is for passing remarks.
+* `services.settings["key"]`, `.set(key, value)` and `.on_change(fn)` hold what belongs to the person, with
+  defaults in `config.py`. What belongs to a project goes in `project.settings`.
+* `services.documents` opens, saves, autosaves and recovers. Its `recent_changed` and `opened` tell you when.
+* Folders come from `config.py` (`data_dir`, `cache_dir`). `SPLICEWELL_HOME` moves them all, as tests do.
+
 ## Tests
 
 `pytest` runs everything with generated clips whose frames carry their number and whose sound beeps at

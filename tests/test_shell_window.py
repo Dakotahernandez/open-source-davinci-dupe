@@ -1,0 +1,193 @@
+import json
+from dataclasses import replace
+
+import pytest
+
+from splicewell.projectio import store
+from splicewell.ui.dialogs import ask as asking
+from splicewell.ui.main_window import MainWindow
+from splicewell.ui.services import Services
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPLICEWELL_HOME", str(tmp_path / "home"))
+    return tmp_path
+
+
+@pytest.fixture
+def window(home, qtbot):
+    w = MainWindow()
+    w.show()
+    yield w
+    w.session.mark_saved(w.session.path)
+    w.close()
+
+
+def rename(w, name):
+    w.session.edit_timeline("Rename timeline", lambda tl: replace(tl, name=name))
+
+
+def test_menus_come_from_the_registry(window, qtbot):
+    a = window.services.actions
+    texts = lambda m: [x.text() for x in window.menus.menus[m].actions() if not x.isSeparator()] if m in window.menus.menus else []  # noqa: E731
+    assert "Save" in texts("File") and texts("File")[-1] == "Quit"
+    ran = []
+    a.add("clip.test", "Test it", lambda: ran.append(1), "Ctrl+Alt+Shift+T", "Clip", "x", enabled=lambda: bool(ran))
+    qtbot.waitUntil(lambda: "Test it" in texts("Clip"))
+    assert not a["clip.test"].isEnabled()
+    ran.append(0)
+    window.menus.menus["Clip"].aboutToShow.emit()
+    assert a["clip.test"].isEnabled()
+    a.trigger("clip.test")
+    assert ran == [0, 1]
+
+
+def test_undo_says_what_it_undoes(window):
+    rename(window, "x")
+    window.services.actions.refresh()
+    assert window.services.actions["edit.undo"].text() == "Undo rename timeline"
+
+
+def test_first_shortcut_wins_and_choices_beat_defaults(window):
+    a = window.services.actions
+    a.add("t.one", "One", lambda: None, "Ctrl+Alt+1")
+    a.add("t.two", "Two", lambda: None, "Ctrl+Alt+1")
+    assert a.owner("Ctrl+Alt+1").id == "t.one" and a["t.two"].shortcut().isEmpty()
+    a.set_overrides({"t.two": "Ctrl+Alt+1"})
+    assert a.owner("Ctrl+Alt+1").id == "t.two" and a["t.one"].shortcut().isEmpty()
+
+
+def test_save_open_and_recent(window, home, qtbot):
+    d, f = window.documents, home / "Trip.splicewell"
+    rename(window, "Cut 1")
+    d._write(str(f), wait=False)
+    qtbot.waitUntil(lambda: not window.session.dirty)
+    assert window.windowTitle().startswith("Trip") and d.recent() == [str(f)]
+    d.new()
+    assert window.session.path == ""
+    d.open(f)
+    qtbot.waitUntil(lambda: window.session.path == str(f))
+    assert window.session.timeline.name == "Cut 1" and not window.session.dirty and window.isEnabled()
+
+
+def test_edits_during_a_save_stay_unsaved(window, home, qtbot):
+    rename(window, "a")
+    window.documents._write(str(home / "x.splicewell"), wait=False)
+    rename(window, "b")
+    qtbot.waitUntil(lambda: window.session.path != "")
+    assert window.session.dirty
+
+
+def test_unsaved_changes_are_asked_about(window, monkeypatch, home):
+    rename(window, "a")
+    monkeypatch.setattr(asking, "ask", lambda *a, **k: "cancel")
+    window.close()
+    assert window.isVisible() and not window.documents.new()
+    monkeypatch.setattr(asking, "ask", lambda *a, **k: "discard")
+    assert window.documents.new() and not window.session.dirty
+
+
+def test_autosave_and_recovery(home, qtbot):
+    a = MainWindow()
+    rename(a, "Precious")
+    a.documents.autosave()
+    qtbot.waitUntil(lambda: a.documents._kept is a.session.project)
+    a.documents.recovery._lock.drop()  # the process dies
+    b = MainWindow()
+    (lost,) = b.documents.lost()
+    assert b.documents.recover(lost)
+    assert b.session.timeline.name == "Precious" and b.session.dirty
+    assert b.documents.recovery.folder.joinpath("project.splicewell").exists() and not lost.folder.exists()
+    for w in (a, b):
+        w.session.mark_saved("")
+        w.close()
+
+
+def test_damaged_file_opens_the_newest_backup(window, home, monkeypatch):
+    f = home / "d.splicewell"
+    for n in ("one", "two"):
+        rename(window, n)
+        store.save(window.session.project, f)
+    f.write_bytes(b"\0\0")
+    asked = []
+    monkeypatch.setattr(asking, "ask", lambda _p, title, *_a, **_k: asked.append(title) or "backup")
+    window.session.mark_saved("")
+    window.documents.open(f, wait=True)
+    assert asked == ["This project file is damaged"]
+    assert window.session.timeline.name == "one" and window.session.dirty and window.session.path == str(f)
+
+
+def test_layout_comes_back_and_resets(home, qtbot):
+    w = MainWindow()
+    w.show()
+    page = w.page
+    outer = w._outer[page]
+    if outer.count() < 2:
+        pytest.skip("one row only")
+    before = outer.sizes()
+    outer.setSizes([300, 700])
+    got = outer.sizes()
+    w.close()
+    w2 = MainWindow()
+    w2.show()
+    assert abs(w2._outer[page].sizes()[0] - got[0]) < 30
+    w2.reset_layout()
+    assert abs(w2._outer[page].sizes()[0] - before[0]) < 60
+    w2.close()
+
+
+def test_a_broken_panel_is_told_not_fatal(home, qtbot, monkeypatch):
+    from splicewell.ui import main_window as mw
+
+    real = mw.importlib.import_module
+
+    def imp(name, *a):
+        if name.endswith("inspector.panel") or name.endswith("timeline.panel") or name.endswith("viewer.program"):
+            raise RuntimeError("boom")
+        return real(name, *a)
+
+    monkeypatch.setattr(mw.importlib, "import_module", imp)
+    w = MainWindow()
+    assert "viewer" not in w.panels or any("viewer panel could not start" in n.text for n in w.notices.items)
+    w.close()
+
+
+def test_jobs_report_cancel_and_fail(home, qtbot):
+    s = Services()
+    got, bad = [], []
+
+    def slow(job):
+        while True:
+            job.report(0.5, "half")
+            job.check()
+
+    j = s.jobs.run("Slow", slow)
+    qtbot.waitUntil(lambda: j.progress == 0.5)
+    with qtbot.waitSignal(j.cancelled_):
+        j.cancel()
+    s.jobs.run("Fine", lambda _j: 42, got.append)
+    s.jobs.run("Bad", lambda _j: 1 / 0, failed=bad.append)
+    qtbot.waitUntil(lambda: got == [42] and bad == ["division by zero"])
+    ext = s.jobs.add("Outside")
+    ext.report(0.2)
+    ext.finish("x")
+    qtbot.waitUntil(lambda: not s.jobs.jobs)
+    s.close()
+
+
+def test_settings_file_is_forgiving(tmp_path):
+    from splicewell.config import Settings
+
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"autosave.seconds": 1, "autosave.on": "yes", "from.the.future": 3}))
+    s = Settings(f)
+    assert s["autosave.seconds"] == 10 and s["autosave.on"] is True
+    seen = []
+    s.on_change(lambda k, v: seen.append((k, v)))
+    s.set("autosave.seconds", 90)
+    s.reset("autosave.")
+    assert seen == [("autosave.seconds", 90), ("autosave.seconds", 60)]
+    assert json.loads(f.read_text())["from.the.future"] == 3
+    f.write_text("{oops")
+    assert Settings(f)["autosave.seconds"] == 60

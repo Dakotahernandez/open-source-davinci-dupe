@@ -1,31 +1,33 @@
 from __future__ import annotations
 
-import logging
+import os
 import sys
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
-    logging.basicConfig(level=logging.INFO)
+
     if "--self-test" in argv[1:]:
+        import logging
+        import tempfile
+
+        os.environ["SPLICEWELL_HOME"] = tempfile.mkdtemp(prefix="splicewell-test-")  # never the person's own
         from .selftest import run
 
+        logging.basicConfig(level=logging.INFO)
         return run(next(iter(argv[argv.index("--self-test") + 1 :]), ""))
-    from PySide6.QtWidgets import QApplication
 
-    from . import APP_NAME
-    from .ui import theme
-    from .ui.appicon import app_icon
-    from .ui.main_window import MainWindow
+    from .config import Settings
+    from .ui import crash
 
-    app = QApplication.instance() or QApplication(argv)
-    app.setApplicationName(APP_NAME)
-    app.setOrganizationName(APP_NAME)
-    theme.install(app)
-    app.setWindowIcon(app_icon())
-    w = MainWindow()
-    w.show()
-    return app.exec()
+    crash.start_log()
+    settings = Settings()
+    if settings["appearance.ui_scale"] != 100:  # Qt reads this once, before the app exists
+        os.environ.setdefault("QT_SCALE_FACTOR", str(settings["appearance.ui_scale"] / 100))
+
+    from .ui.app import SplicewellApp
+
+    return SplicewellApp(argv).run()
 
 
 if __name__ == "__main__":

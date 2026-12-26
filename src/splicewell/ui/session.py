@@ -38,7 +38,7 @@ class EditorSession(QObject):
         self._undo: list[tuple[str, Project]] = []
         self._redo: list[tuple[str, Project]] = []
         self._merge: str | None = None
-        self._saved: Project = self._project
+        self._saved: Project | None = self._project
         self._was_dirty = False
         self.path = ""  # project file, "" until saved
         self.playhead = 0
@@ -127,8 +127,10 @@ class EditorSession(QObject):
             self._was_dirty = self.dirty
             self.dirty_changed.emit(self.dirty)
 
-    def open_project(self, project: Project, path: str = "") -> None:
-        self._project = self._saved = project
+    def open_project(self, project: Project, path: str = "", dirty: bool = False) -> None:
+        """``dirty`` is for recovered work, which has no saved file that matches it."""
+        self._project = project
+        self._saved = None if dirty else project
         self.path = path
         self._undo.clear()
         self._redo.clear()

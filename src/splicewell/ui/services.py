@@ -5,17 +5,26 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+
 from ..audio.mixer import AudioSource, Mixer
+from ..config import Settings
 from ..engine.cpu import CpuRenderer, Renderer
 from ..media.reader import MediaSource
 from ..media.thumbs import ThumbService
 from ..media.waves import WaveService
 from .actions import ActionRegistry
+from .jobs import JobManager
+
+log = logging.getLogger(__name__)
 
 
 class Services:
     def __init__(self) -> None:
+        self.settings = Settings()  # settings["autosave.seconds"], see config.DEFAULTS
         self.actions = ActionRegistry()
+        self.jobs = JobManager()  # long work with progress and cancel, see ui/jobs.py
         self.media = MediaSource()
         self.thumbs = ThumbService()
         self.waves = WaveService()
@@ -32,9 +41,18 @@ class Services:
         if self.player is None:
             self.player = PlaybackController(session, self, device=AudioOut())
 
+    def notify(self, text: str, level: str = "warn", action: str = "", do: Callable[[], object] | None = None) -> None:
+        """Tell the person something without stopping them. ``level`` is "info", "warn" or "error".
+
+        ``action`` is the label of an optional button that runs ``do``. The window replaces this.
+        """
+        log.info("notice: %s", text)
+
     def close(self) -> None:
-        if self.player is not None:
-            self.player.close()
-        self.thumbs.close()
-        self.waves.close()
-        self.media.close()
+        self.jobs.close()
+        for part in (self.player, self.thumbs, self.waves, self.media):
+            try:
+                if part is not None:
+                    part.close()
+            except Exception:  # one part that fails must not keep the others open
+                log.exception("closing %s", type(part).__name__)
