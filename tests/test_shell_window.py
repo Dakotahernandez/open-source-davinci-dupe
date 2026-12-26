@@ -131,9 +131,11 @@ def test_layout_comes_back_and_resets(home, qtbot):
     w.close()
     w2 = MainWindow()
     w2.show()
-    assert abs(w2._outer[page].sizes()[0] - got[0]) < 30
+    sizes = w2._outer[page].sizes()  # shares, since a small screen may make the window lower
+    assert abs(sizes[0] / sum(sizes) - got[0] / sum(got)) < 0.04
     w2.reset_layout()
-    assert abs(w2._outer[page].sizes()[0] - before[0]) < 60
+    sizes = w2._outer[page].sizes()
+    assert abs(sizes[0] / sum(sizes) - before[0] / sum(before)) < 0.08
     w2.close()
 
 

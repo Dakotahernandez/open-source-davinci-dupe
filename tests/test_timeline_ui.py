@@ -479,7 +479,7 @@ def test_real_keys_reach_the_commands(d):
 
 def test_every_command_runs_on_an_empty_and_a_full_timeline(d, monkeypatch):
     """No command raises, whatever is selected. Commands that open a dialog are tested below."""
-    skip = {"edit.paste_attributes", "clip.speed", "clip.compound", "clip.rename", "timeline.new", "timeline.settings"}
+    skip = {"clip.speed", "clip.compound", "clip.rename", "timeline.new", "timeline.settings"}
     ids = [i for i in d.sv.actions.commands if i not in skip]
     monkeypatch.setattr(d.w.commands, "edit_marker", lambda m: None)
     full = d.s.project
@@ -549,3 +549,15 @@ def test_first_clip_can_set_the_timeline(qtbot):
     d.w.ctrl.insert_media(["m0"])
     assert (d.tl.width, d.tl.height, d.tl.fps) == (1080, 1920, 30) and d.spans() == [(0, 300)]
     assert d.undo_depth() == 1
+
+
+def test_no_shortcut_is_taken_twice(qtbot, caplog):
+    from splicewell.ui.main_window import MainWindow
+
+    w = MainWindow()
+    qtbot.addWidget(w)
+    for pid in w.page_buttons:
+        w.show_page(pid)
+    ours = [r.getMessage() for r in caplog.records if "is already used by" in r.getMessage()]
+    assert not [m for m in ours if any(x in m for x in ("clip.", "timeline.", "mark.", "tool.", "edit."))], ours
+    w.close()

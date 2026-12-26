@@ -135,7 +135,7 @@ class TimelineController(QObject):
     def copy(self) -> None:
         ids = {c.id for c in self.clips()}
         if ids:
-            self.clipboard = ops.copy_clips(self.tl, ids)
+            self.clipboard = self.services.copied_clips = ops.copy_clips(self.tl, ids)  # the inspector pastes attributes from it
             self.say(f"Copied {_count(len(ids), 'clip')}")
 
     def cut(self) -> None:
@@ -162,11 +162,6 @@ class TimelineController(QObject):
             self.session.set_playhead(max((c.end for c in self.clips()), default=frame))
         else:
             self.say("Nothing pasted. The tracks it came from may be locked")
-
-    def paste_attributes(self, parts) -> None:
-        ids, data = {c.id for c in self.clips()}, self.clipboard
-        if ids and data is not None and parts:
-            self.edit("Paste attributes", lambda tl: ops.paste_attributes(tl, data, ids, parts))
 
     def duplicate(self) -> None:
         clips = self.clips()

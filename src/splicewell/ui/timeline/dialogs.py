@@ -322,36 +322,6 @@ class MarkerDialog(QDialog):
                        frame=read(self.at, self.marker.frame, self.offset, self.tl.drop_frame), duration=read(self.length, self.marker.duration, 0, False))
 
 
-ATTRIBUTE_LABELS = {"transform": "Position, scale and rotation", "crop": "Crop", "opacity": "Opacity", "blend": "Blend mode", "fades": "Picture fades",
-                    "effects": "Effects", "grade": "Grade", "speed": "Speed", "volume": "Volume", "pan": "Pan", "audio_fades": "Sound fades"}
-
-
-class AttributesDialog(QDialog):
-    last: frozenset[str] = frozenset({"transform", "crop", "opacity", "effects", "grade"})
-
-    def __init__(self, parts, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setWindowTitle("Paste attributes")
-        self.setMinimumWidth(300)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 12)
-        lay.setSpacing(6)
-        lay.addWidget(QLabel("Take these from the copied clip"))
-        lay.addSpacing(4)
-        self.boxes = {}
-        for part in parts:
-            b = QCheckBox(ATTRIBUTE_LABELS.get(part, part.replace("_", " ").capitalize()))
-            b.setChecked(part in self.last)
-            self.boxes[part] = b
-            lay.addWidget(b)
-        lay.addSpacing(8)
-        lay.addWidget(_buttons(self, "Paste"))
-
-    def value(self) -> frozenset[str]:
-        AttributesDialog.last = frozenset(k for k, b in self.boxes.items() if b.isChecked())
-        return self.last
-
-
 class MatchDialog(QDialog):
     """Asked when the first clip does not fit an empty timeline."""
 

@@ -107,6 +107,8 @@ class MainWindow(QMainWindow):
         self._timeline_info()
         if self._pages:
             first = self.settings["window.page"]
+            if any(pid == "timeline" for _pg, pid in self._slots):
+                self.panel("timeline")  # its editing commands are used on every page
             self.show_page(first if first in self._pages else next(iter(self._pages)))
         self._restore()
         self.menus.build()

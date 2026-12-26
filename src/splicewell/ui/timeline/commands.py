@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QInputDialog, QMenu
 from ...model import ops
 from ..icons import icon
 from ..theme import TAGS, color
-from .dialogs import AttributesDialog, MarkerDialog, SpeedDialog, TimelineDialog
+from .dialogs import MarkerDialog, SpeedDialog, TimelineDialog
 from .hits import Hit
 
 TOOLS = (("select", "Select", "A", "Select and move clips, trim edges, change fades and levels"),
@@ -71,8 +71,7 @@ class Commands(QObject):
         add("edit.copy", "Copy", self._copy, "Ctrl+C", "Edit", "clipboard", sel, local=True)
         can_paste = lambda: c.clipboard is not None  # noqa: E731
         add("edit.paste", "Paste", c.paste, "Ctrl+V", "Edit", "clipboard", can_paste, local=True)
-        add("edit.paste_attributes", "Paste attributes...", self.paste_attributes, "Ctrl+Alt+V", "Edit", "clipboard", lambda: can_paste() and sel())
-        add("edit.duplicate", "Duplicate", c.duplicate, "Shift+D", "Edit", "clipboard", sel)
+        add("edit.duplicate", "Duplicate", c.duplicate, "Alt+D", "Edit", "clipboard", sel)
         add("edit.delete", "Delete and leave a gap", c.delete, "Backspace", "Edit", "delete", gone, local=True)
         r = add("edit.ripple_delete", "Delete and close the gap", c.ripple_delete, "Shift+Backspace", "Edit", "delete", gone, local=True)
         add("edit.delete_key", "Delete and close the gap with the Delete key", c.ripple_delete, "Del", "", "delete", gone, local=True)
@@ -100,7 +99,7 @@ class Commands(QObject):
         add("clip.enable", "Enable or disable", c.toggle_enabled, "D", "Clip", "state", any_)
         add("clip.link", "Link", c.link, "Ctrl+L", "Clip", "state", lambda: len(s.selected_clips()) > 1)
         add("clip.unlink", "Unlink", c.unlink, "Ctrl+Alt+L", "Clip", "state", lambda: any(x.link_id for x in s.selected_clips()))
-        add("clip.compound", "New compound clip...", self.compound, "Ctrl+Alt+C", "Clip", "state", sel)
+        add("clip.compound", "New compound clip...", self.compound, "Alt+Shift+C", "Clip", "state", sel)
         add("clip.rename", "Rename clip...", self.rename_clip, "F2", "Clip", "state", lambda: bool(sel()))
 
         have = lambda: s.timeline is not None and bool(c.source_items())  # noqa: E731
@@ -190,11 +189,6 @@ class Commands(QObject):
             self.view.show_range(min(c.start for c in clips), max(c.end for c in clips))
 
     # ---- things that ask first
-    def paste_attributes(self) -> None:
-        d = AttributesDialog(ops.ATTRIBUTES, self.panel)
-        if d.exec():
-            self.ctrl.paste_attributes(d.value())
-
     def speed(self) -> None:
         clips = self.session.selected_clips()
         if not clips:
@@ -297,11 +291,13 @@ class Commands(QObject):
         if h.trans is not None:
             return self._transition_menu(h)
         if h.clip is not None or h.kind == "clip":
-            menu = self._menu("edit.cut", "edit.copy", "edit.paste_attributes", "edit.duplicate", None, "edit.delete", "edit.ripple_delete", None,
+            menu = self._menu("edit.cut", "edit.copy", "edit.duplicate", None, "edit.delete", "edit.ripple_delete", None,
                               "clip.split", "clip.transition", "clip.speed", "clip.freeze", None, "clip.enable", "clip.link", "clip.unlink",
                               "clip.compound", "clip.rename")
             clips = self.session.selected_clips()
             self._colours(menu, clips[0].color_tag if clips else "", c.set_color)
+            if "clip.paste_attributes" in self.reg.commands:  # from the inspector
+                menu.insertAction(self.reg["edit.duplicate"], self.reg["clip.paste_attributes"])
             if h.clip is not None and h.clip.kind == "compound":
                 menu.addAction("Open compound clip", lambda: c.open_clip(h.clip))
             elif h.clip is not None and h.clip.media_id:

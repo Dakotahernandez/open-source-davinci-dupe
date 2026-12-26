@@ -37,7 +37,15 @@ def animated_values(obj) -> Iterator[Animated]:
 class Commands:
     def __init__(self, session, services, parent: QWidget):
         self.session, self.services, self.parent = session, services, parent
-        self.copied: ops.ClipboardData | None = None
+
+    @property
+    def copied(self) -> ops.ClipboardData | None:
+        """Clips last copied, here or on the timeline, so that Copy and then Paste attributes works."""
+        return getattr(self.services, "copied_clips", None)
+
+    @copied.setter
+    def copied(self, data: ops.ClipboardData | None) -> None:
+        self.services.copied_clips = data
 
     # ---- targets
     def owners(self) -> tuple[str, ...]:
