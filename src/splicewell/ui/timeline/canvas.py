@@ -8,7 +8,7 @@ from fractions import Fraction
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QToolTip, QWidget
+from PySide6.QtWidgets import QLineEdit, QToolTip, QWidget
 
 from ...model import ops
 from ...model.timecode import format_tc, parse_tc
@@ -64,6 +64,7 @@ class TimelineCanvas(QWidget):
         s.project_changed.connect(lambda _o, _n: self.reload())
         s.timeline_changed.connect(lambda _i: self.reload())
         s.selection_changed.connect(self.update)
+        s.selection_changed.connect(self._describe)
         s.playhead_changed.connect(self._playhead_moved)
         s.tool_changed.connect(lambda _t: self._refresh_hover())
         self.view.changed.connect(self.update)
@@ -562,7 +563,7 @@ class TimelineCanvas(QWidget):
             self._show(ges.preview)
         self.update()
         x = self.mouse.x()
-        if ges.started and ges.autoscroll and (x < SCROLL_ZONE or x > self.width() - SCROLL_ZONE):
+        if ges.started and ges.autoscroll and (x < ges.zone or x > self.width() - ges.zone):
             if not self._scroll.isActive():
                 self._scroll.start()
         else:
@@ -574,7 +575,7 @@ class TimelineCanvas(QWidget):
             self._scroll.stop()
             return
         x = self.mouse.x()
-        over = x - (self.width() - SCROLL_ZONE) if x > self.width() / 2 else x - SCROLL_ZONE
+        over = x - (self.width() - ges.zone) if x > self.width() / 2 else x - ges.zone
         if (over > 0) != (x > self.width() / 2) or over == 0:
             self._scroll.stop()
             return
@@ -623,9 +624,44 @@ class TimelineCanvas(QWidget):
             return
         h = self._hit(self._local(pos))
         if h.kind == "clip" and self.session.tool == "select":
-            self.ctrl.open_clip(h.clip)
+            if h.clip.kind == "subtitle":
+                self.edit_subtitle(h.clip.id)
+            else:
+                self.ctrl.open_clip(h.clip)
         else:
             self.mousePressEvent(e)
+
+    def edit_subtitle(self, clip_id: str) -> None:
+        """Type over a subtitle where it stands."""
+        found = self.tl.find_clip(clip_id)
+        row = self.view.row_of(found[0].id) if found else None
+        if row is None or row.track.locked:
+            return
+        c, v = found[1], self.view
+        x0, x1 = max(0, v.px(c.start)), min(self.width(), v.px(c.end))
+        ed = QLineEdit(c.text.replace("\n", " / "), self)
+        ed.setToolTip("Type / between two lines")
+        ed.setAccessibleName("Subtitle text")
+        h = min(26, row.h)
+        ed.setGeometry(min(x0, self.width() - 240), int(RULER + v.ry(row) + (row.h - h) / 2), max(240, x1 - x0), h)
+        ed.selectAll()
+        ed.show()
+        ed.setFocus()
+
+        def done() -> None:
+            if ed.isVisible():
+                ed.hide()
+                text = "\n".join(part.strip() for part in ed.text().split(" / "))
+                self.ctrl._clips("Edit subtitle", {clip_id}, lambda c: replace(c, text=text))
+                ed.deleteLater()
+
+        ed.editingFinished.connect(done)
+
+    def _describe(self) -> None:
+        """What a screen reader says about the selection."""
+        clips = self.session.selected_clips()
+        names = ", ".join(shown_name(c) for c in clips[:3])
+        self.setAccessibleDescription(f"{len(clips)} selected: {names}" if clips else "Nothing selected")
 
     def leaveEvent(self, _e) -> None:
         if self.gesture is None:

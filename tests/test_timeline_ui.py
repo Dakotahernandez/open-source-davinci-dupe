@@ -646,3 +646,15 @@ def test_drop_a_timeline_and_one_part_only(d):
     n = len(d.clips())
     _drop(d, mime, d.at(320))
     assert len(d.clips()) == n and d.clips("audio")[-1].media_id == "m0" and not d.clips("audio")[-1].link_id
+
+
+def test_subtitle_is_edited_in_place(d, qtbot):
+    from PySide6.QtWidgets import QLineEdit
+
+    d.s.set_playhead(10)
+    d.do("timeline.subtitle")
+    d.mouse("double", d.at(20, "subtitle", y=40))
+    ed = d.c.findChild(QLineEdit)
+    ed.setText("First line / second line")
+    qtbot.keyClick(ed, Qt.Key.Key_Return)
+    assert d.clips("subtitle")[0].text == "First line\nsecond line"

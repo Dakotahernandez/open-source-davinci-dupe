@@ -45,6 +45,7 @@ class Gesture:
     label = ""
     threshold = 4  # pixels before a press becomes a drag
     autoscroll = True
+    zone = 26  # pixels from the side where a drag starts to scroll
 
     def __init__(self, canvas, pos: QPointF, mods, hit: Hit | None = None):
         self.canvas, self.ctrl, self.view = canvas, canvas.ctrl, canvas.view
@@ -147,6 +148,7 @@ class Gesture:
 
 class Scrub(Gesture):
     threshold = 0
+    zone = 2
 
     def __init__(self, canvas, pos, mods):
         super().__init__(canvas, pos, mods)
@@ -573,6 +575,7 @@ class Live(Gesture):
         self.session.end_merge()
         if self.wrote:
             self.session.undo()
+            self.session._redo.clear()  # a drag that was given up is not something to redo
 
 
 class Fade(Live):
