@@ -823,3 +823,15 @@ def test_stepping_out_of_a_compound_clip_returns_to_the_same_place(d):
     assert d.tl.name == "Inner" and d.s.playhead == 0 and not d.w.back.isHidden()
     d.do("timeline.back")
     assert d.s.timeline_id == outer and d.s.playhead == 60 and d.w.back.isHidden()
+
+
+def test_first_drop_starts_at_zero(qtbot):
+    d = Driver(qtbot, replace(new_project(), media=(item("m"),)))
+    mime = QMimeData()
+    mime.setData(MEDIA_MIME, json.dumps(["m"]).encode())
+    _drop(d, mime, d.at(90))
+    assert d.spans() == [(0, 240)]
+    QApplication.processEvents()  # the view fits the first clip
+    d.s.set_playhead(0)
+    _drop(d, mime, d.at(300))
+    assert d.spans()[-1][0] > 250, "only the first one does"

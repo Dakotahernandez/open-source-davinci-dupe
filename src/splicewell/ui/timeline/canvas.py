@@ -856,6 +856,8 @@ class TimelineCanvas(QWidget):
         if best is not None and best >= 0 and abs(best - f) * v.ppf <= g.SNAP_PX:
             start = best
             d["snap"] = best if best in pts else best + at
+        if self.session.snapping and not self.ctrl.has_clips():
+            start = d["snap"] = 0  # the first clip starts the video, without a black hole before it
         start = max(0, start)
         any_v = any(c[0] for c in clips) and d.get("part") != "audio"
         any_a = any(c[1] for c in clips) and d.get("part") != "video"
