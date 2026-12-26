@@ -73,7 +73,7 @@ class Services:
             self.exports = ExportCenter(session, self)
             follow_settings(self)
             show_proxies_as_job(self)
-            self._tidy = QTimer(interval=15000)
+            self._tidy = QTimer(interval=10000)
             self._tidy.timeout.connect(lambda: None if self.player.playing else memory.give_back())
             if memory.useful:
                 self._tidy.start()

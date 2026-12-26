@@ -122,6 +122,17 @@ class VideoReader:
         self._it = None
         self.container.close()
 
+    @property
+    def held(self) -> int:
+        """Bytes of the pictures waiting here."""
+        return len(self._buf) * self._bytes_each() if self._buf else 0
+
+    def let_go(self) -> None:
+        """Drop the waiting pictures but keep the file open. The next picture needs a seek."""
+        self._buf.clear()
+        self._it = None
+        self._keep = self._normal
+
     # ---- packets to pictures
     def _packets(self, first):
         yield from first
@@ -356,6 +367,7 @@ class StillReader:
     """One picture, kept decoded while it is in use."""
 
     eps = Fraction(0)
+    held = 0
 
     def __init__(self, path: str):
         self.path = path
@@ -387,6 +399,8 @@ def load_still(path: str, reading: Reading | None = None) -> tuple[av.VideoFrame
 
 class SequenceReader:
     """Numbered pictures. In a gap, the picture before it stays."""
+
+    held = 0
 
     def __init__(self, path: str, rate: Fraction):
         self.path = path
@@ -641,6 +655,7 @@ class MediaSource:
             if not self._closed and gen == self._gen.get(path, 0) and self._open <= self._max_open:
                 self._idle.setdefault(path, []).append(reader)
                 doomed = self._too_heavy(reader)
+                self._thin()
             else:
                 self._open -= 1
                 doomed = [reader]
@@ -661,6 +676,16 @@ class MediaSource:
                 total -= w
                 out.append(r)
         return out
+
+    def _thin(self) -> None:
+        """Readers that ran backwards hold many pictures. Those unused for longest let go when it adds up."""
+        rest = sorted((r for rs in self._idle.values() for r in rs if r.held), key=lambda r: r.used, reverse=True)
+        total = 0
+        for i, r in enumerate(rest):
+            total += r.held
+            if i and total > self._limit // 4:
+                total -= r.held
+                r.let_go()
 
     # ---- ahead of time
     def prefetch(self, path: str, kind: str, times, max_size: tuple[int, int] | None = None) -> None:

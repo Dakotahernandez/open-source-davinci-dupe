@@ -102,6 +102,26 @@ def test_reader_is_given_back_after_an_unexpected_error(clips, monkeypatch):
         src.close()
 
 
+def test_idle_readers_hold_few_pictures(tmp_path, clips):
+    """A reader that ran backwards keeps many pictures for the next step back. Many such readers must not add up."""
+    paths = []
+    for i in range(6):
+        paths.append(str(tmp_path / f"{i}.mp4"))
+        os.link(clips["a"], paths[-1])
+    src = MediaSource(cache_bytes=1)
+    src._limit = 40 * 320 * 180 * 3 // 2 * 4  # room for 40 pictures in the readers
+    try:
+        for p in paths:
+            for i in (40, 39, 38, 37):
+                src.picture(p, "video", Fraction(i, 24))
+        idle = [r for rs in src._idle.values() for r in rs]
+        assert len(idle) == 6 and sum(r.held for r in idle) <= src._limit // 4
+        assert read_number(src.picture(paths[0], "video", Fraction(36, 24))) == 36
+        assert read_number(src.picture(paths[0], "video", Fraction(20, 24))) == 20
+    finally:
+        src.close()
+
+
 def test_prefetch_outlives_an_unexpected_error(clips, monkeypatch, qtbot):
     src = MediaSource()
     try:
