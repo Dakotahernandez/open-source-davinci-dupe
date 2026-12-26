@@ -222,6 +222,9 @@ class TextField(QWidget):
             self.set_value("")
             self.edit.setPlaceholderText("Mixed")
 
+    def abandon(self) -> None:
+        self._changed = False
+
     def _typed(self) -> None:
         if not self._set:
             self._changed = True
@@ -256,6 +259,10 @@ class PointField(QWidget):
 
     def value(self) -> tuple[float, float]:
         return tuple(f.value() for f in self.fields)
+
+    def abandon(self) -> None:
+        for f in self.fields:
+            f.abandon()
 
     def set_value(self, v) -> None:
         for f, x in zip(self.fields, v, strict=False):

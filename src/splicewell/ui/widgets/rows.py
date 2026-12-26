@@ -326,6 +326,13 @@ class RowBase(QWidget):
         if best is not None:
             self.parts[0][1].go_to(best)
 
+    def abandon(self) -> None:
+        """The selection changed: what was being typed or dragged belonged to the clips before."""
+        self._merge = ""
+        for f in self.fields:
+            if getattr(f, "busy", False) and hasattr(f, "abandon"):
+                f.abandon()
+
     # ---- showing
     def refresh(self, playhead_only: bool = False) -> None:
         if playhead_only and not self._animated:

@@ -371,3 +371,20 @@ def test_animated_colour_survives_a_round_trip():
     a = Animated((Keyframe(0, (0.0, 0.0, 0.0, 1.0)), Keyframe(10, (1.0, 0.0, 0.0, 1.0))))
     assert evaluate(a, 5)[0] == 0.5
     assert EffectDef("x", "X", "color").defaults() == {}
+
+
+def test_eyedropper_takes_the_picture_value(qtbot):
+    class View(QWidget):
+        def color_at(self, pos):
+            return 0.25, 0.5, 0.75
+
+    v, f = View(), ColorField((1.0, 1.0, 1.0, 0.5))
+    w = show(qtbot, v, f)
+    out = log(f)
+    f.open()
+    f.picker.start_pick()
+    assert not f.picker.isVisible()
+    at = v.mapToGlobal(QPoint(5, 5))
+    QApplication.sendEvent(w, QMouseEvent(QEvent.MouseButtonPress, QPointF(5, 5), QPointF(at), Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    assert out == [((0.25, 0.5, 0.75, 0.5), True)] and f.picker.isVisible()
+    f.picker.close()

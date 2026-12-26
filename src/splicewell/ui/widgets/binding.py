@@ -44,8 +44,8 @@ class Sync(QObject):
         self._timer.timeout.connect(self._playhead)
         session.playhead_changed.connect(self._on_playhead)
         session.project_changed.connect(lambda _o, _n: self.refresh())
-        session.timeline_changed.connect(lambda _t: self.refresh())
-        session.selection_changed.connect(self.refresh)
+        session.timeline_changed.connect(lambda _t: self._other())
+        session.selection_changed.connect(self._other)
 
     def add(self, row: QWidget) -> None:
         """``row`` needs ``refresh(playhead_only: bool = False)``."""
@@ -61,6 +61,13 @@ class Sync(QObject):
     def refresh(self) -> None:
         for r in self._live():
             r.refresh()
+
+    def _other(self) -> None:
+        """Other clips are selected."""
+        for r in self._live():
+            if hasattr(r, "abandon"):
+                r.abandon()
+        self.refresh()
 
     def _on_playhead(self, _f: int) -> None:
         if self._since.elapsed() >= REFRESH_MS and not self._timer.isActive():

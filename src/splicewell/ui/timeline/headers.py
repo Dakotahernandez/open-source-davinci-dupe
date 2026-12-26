@@ -87,6 +87,7 @@ class TrackHeaders(QWidget):
         self._meters.timeout.connect(self._read_meters)
         self.view.changed.connect(self.update)
         ctrl.targets_changed.connect(self.update)
+        self.session.selection_changed.connect(self.update)
         self.session.timeline_changed.connect(lambda _i: self.time.show_playhead())
         self.session.project_changed.connect(lambda _o, _n: self.time.show_playhead())
 
@@ -190,7 +191,7 @@ class TrackHeaders(QWidget):
         y = int(self.view.ry(row)) + RULER
         if y > self.height() or y + row.h < RULER:
             return
-        p.fillRect(QRect(0, y, self.width(), row.h - 1), color("raised" if self.hot[0] == t.id else "panel"))
+        p.fillRect(QRect(0, y, self.width(), row.h - 1), color("raised" if self.hot[0] == t.id or t.id in self.session.selection else "panel"))
         if t.color_tag in TAGS:
             p.fillRect(QRect(0, y, 3, row.h - 1), color(t.color_tag))
         parts = self.parts(row)
@@ -331,6 +332,8 @@ class TrackHeaders(QWidget):
             k = order.index(d["track"])
             if k != i:
                 self.ctrl.place_track(d["track"], k if kind == "audio" else len(order) - 1 - k)
+        elif d and d["part"] == "body" and not d["on"]:
+            self.session.set_selection({d["track"]})  # the inspector then shows the track
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.update()
 

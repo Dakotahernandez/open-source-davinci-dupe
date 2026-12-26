@@ -320,6 +320,12 @@ class NumberField(QWidget):
         super().focusOutEvent(e)
         self.update()
 
+    def abandon(self) -> None:
+        """Stop typing or dragging without an edit: the field is about to show something else."""
+        self._press, self._drag, self._delta = None, False, 0.0
+        self._settle.stop()
+        self._end_edit(False)
+
     def begin_edit(self, text: str | None = None) -> None:
         if self._edit is not None or not self.isEnabled():
             return
@@ -483,6 +489,10 @@ class SliderField(QWidget):
     def set_value(self, v) -> None:
         self.number.set_value(v)
         self.groove.update()
+
+    def abandon(self) -> None:
+        self.groove.down = False
+        self.number.abandon()
 
     def set_mixed(self, on: bool) -> None:
         self.number.set_mixed(on)

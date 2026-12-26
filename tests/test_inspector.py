@@ -412,3 +412,37 @@ def test_reading_colours_another_way(panel, s):
     assert tags.choices(item()) == {"matrix": "bt709"}
     page.colour.reset_requested.emit()
     assert tags.META not in item().meta and page.reading["matrix"][1].value() == ""
+
+
+def test_changing_the_selection_drops_what_was_being_typed(panel, s):
+    a, b = media(s), media(s, 1)
+    s.set_selection({a.id})
+    r = row(panel.pages["video"], "Position")
+    r.fields[0].begin_edit("77")
+    s.set_selection({b.id})
+    assert r.fields[0]._edit is None and clip(s, a.id).transform.x == clip(s, b.id).transform.x == 0
+    s.set_selection({"title"})
+    text = panel.pages["title"].editor.rows["text"].field
+    text.edit.setFocus()
+    text.edit.insertPlainText("x")
+    s.edit_timeline("x", lambda tl: replace_track(tl, replace(tl.tracks[0], clips=(*tl.tracks[0].clips, Clip(
+        "t2", "title", "T", 60, 10, generator=E("title.text", {"text": "Other"}, id="g9"))))))
+    s.set_selection({"t2"})
+    assert text.value() == "Other"
+
+
+def test_dragging_a_card_to_another_place(panel, s):
+    from PySide6.QtCore import QPoint
+
+    c = media(s)
+    s.set_selection({c.id})
+    panel.show_tab("effects")
+    st = panel.pages["effects"].stack
+    for t in ("color.exposure", "blur.gaussian"):
+        st.add(t)
+    st.layout().activate()
+    end = st.mapToGlobal(QPoint(50, st._cards[1].geometry().bottom() + 5))
+    st._cards[0].header.drag_moved.emit(end)
+    assert st._mark == 2 and st._line.isVisible()
+    st._cards[0].header.drag_done.emit(end)
+    assert [e.type for e in clip(s, c.id).effects] == ["blur.gaussian", "color.exposure"] and not st._line.isVisible()

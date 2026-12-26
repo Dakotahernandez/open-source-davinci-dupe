@@ -341,6 +341,8 @@ def test_locked_track_does_not_move(d):
 def test_header_buttons_rename_and_height(d, qtbot):
     h, t = d.w.headers, d.tl.audio_tracks()[0]
     row = d.v.row_of(t.id)
+    qtbot.mouseClick(h, L, NONE, h.parts(row)["name"].center())
+    assert d.s.selection == {t.id}, "a click on the name shows the track in the inspector"
     for part, field in (("mute", "muted"), ("solo", "solo"), ("lock", "locked")):
         qtbot.mouseClick(h, L, NONE, h.parts(row)[part].center())
         assert getattr(d.tl.audio_tracks()[0], field)
