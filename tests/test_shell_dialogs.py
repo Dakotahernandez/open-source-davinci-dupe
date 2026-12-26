@@ -208,7 +208,8 @@ def test_settings_reach_the_parts_that_use_them(window):
     window.services.player.quality = "quarter"
     assert s["playback.quality"] == "quarter"
     s.set("playback.cache_mb", 256)
-    assert window.services.media._limit == 256 << 20
+    assert window.services.media._limit == 128 << 20  # half, the finished frames get the rest
+    assert window.services.renderer.limit == window.services.player.store.budget == 64 << 20
     s.set("audio.device", "Somewhere")
     assert window.services.sound_device.device == "Somewhere"
     s.reset("audio.")
