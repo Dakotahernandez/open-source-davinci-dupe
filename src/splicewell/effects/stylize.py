@@ -170,7 +170,7 @@ def _glitch(img, p, ctx):
 register(EffectDef(
     "stylize.glitch", "Glitch", "stylize",
     (fl("amount", "Amount", 50, 0, 100, 1, "%"), fl("often", "How often", 70, 0, 100, 1, "%", tip="Part of the time that the picture is broken"),
-     fl("speed", "Changes each second", 12, 0, 60, 0.5), fl("blocks", "Block height", 40, 2, 400, 1, "px"), fl("split", "Colour split", 14, 0, 200, 0.5, "px")),
+     fl("speed", "Changes per s", 12, 0, 60, 0.5), fl("blocks", "Block height", 40, 2, 400, 1, "px"), fl("split", "Colour split", 14, 0, 200, 0.5, "px")),
     cpu=_glitch,
     gpu=single("""
 fn effect(uv: vec2f, px: vec2i) -> vec4f {
@@ -228,7 +228,7 @@ register(EffectDef(
     (fl("lines", "Lines", 240, 20, 1080, 1, tip="How many scan lines the screen has"), fl("scan", "Line strength", 55, 0, 100, 1, "%"),
      fl("mask", "Colour stripes", 35, 0, 100, 1, "%"), fl("curve", "Curved glass", 40, 0, 100, 1, "%"), fl("fringe", "Colour fringes", 35, 0, 100, 1, "%"),
      fl("vignette", "Dark corners", 45, 0, 100, 1, "%"), fl("roll", "Rolling lines", 0, -60, 60, 0.5, tip="Lines each second"),
-     choice("corner", "Around the screen", "black", (("black", "Black"), ("clear", "Transparent")))),
+     choice("corner", "Surround", "black", (("black", "Black"), ("clear", "Transparent")))),
     cpu=_crt,
     gpu=single("""
 fn effect(uv: vec2f, px: vec2i) -> vec4f {
@@ -284,7 +284,7 @@ def _pixelate(img, p, ctx):
 register(EffectDef(
     "stylize.pixelate", "Mosaic", "stylize",
     (fl("size", "Block size", 32, 1, 400, 1, "px"), choice("shape", "Shape", "squares", (("squares", "Squares"), ("bricks", "Bricks"), ("dots", "Dots"))),
-     flag("backing", "Black behind dots", True)),
+     flag("backing", "Black backing", True)),
     cpu=_pixelate,
     gpu=GpuEffect((shader("fn effect(uv: vec2f, px: vec2i) -> vec4f { return fx_pm(load(px)); }"), shader(f"""
 fn effect(uv: vec2f, px: vec2i) -> vec4f {{

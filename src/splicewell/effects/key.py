@@ -153,12 +153,12 @@ register(EffectDef(
     (colour("color", "Screen colour", (0.1, 0.65, 0.2, 1.0), "Screen", "Pick it from an evenly lit part of the screen, near the subject"),
      fl("strength", "Strength", 1, 0.3, 3, 0.01, "", "Screen", "Raise it when parts of the screen stay visible"),
      fl("uneven", "Uneven light", 0, 0, 1, 0.01, "", "Screen", "Helps when the screen has shadows. Lower it if dark parts of the subject fade"),
-     fl("black", "Clean the screen", 0.05, 0, 0.9, 0.005, "", "Matte", "Makes faint leftovers of the screen fully clear"),
-     fl("white", "Fill the subject", 0.97, 0.05, 1, 0.005, "", "Matte", "Lower it to close holes in the subject"),
+     fl("black", "Clean screen", 0.05, 0, 0.9, 0.005, "", "Matte", "Makes faint leftovers of the screen fully clear"),
+     fl("white", "Fill subject", 0.97, 0.05, 1, 0.005, "", "Matte", "Lower it to close holes in the subject"),
      fl("reach", "Soft edge width", 24, 0, 150, 1, "px", "Edge", "How wide soft edges and hair are. The subject's colour just inside is used to work out how see-through they are"),
      *REFINE_PARAMS,
-     fl("edge_color", "Remove screen from edges", 1, 0, 1, 0.01, "", "Colour", "Takes the screen colour out of soft and see-through parts"),
-     fl("spill", "Spill suppression", 0.9, 0, 1, 0.01, "", "Colour", "Takes the screen's reflected light off the subject"),
+     fl("edge_color", "Clean edges", 1, 0, 1, 0.01, "", "Colour", "Takes the screen colour out of soft and see-through parts"),
+     fl("spill", "Remove spill", 0.9, 0, 1, 0.01, "", "Colour", "Takes the screen's reflected light off the subject"),
      fl("spill_light", "Keep brightness", 0.5, 0, 1, 0.01, "", "Colour", "Puts back light lost when spill is removed"),
      _VIEW),
     cpu=_chroma,
@@ -225,11 +225,11 @@ def _color_key(img, p, ctx):
 
 register(EffectDef(
     "key.color", "Colour key", "key",
-    (colour("color", "Colour to remove", (0.9, 0.1, 0.1, 1.0), "Range"),
+    (colour("color", "Remove colour", (0.9, 0.1, 0.1, 1.0), "Range"),
      fl("tolerance", "Tolerance", 0.2, 0, 1.5, 0.005, "", "Range", "How far from the colour still counts"),
      fl("softness", "Softness", 0.1, 0, 1, 0.005, "", "Range"),
-     fl("brightness", "Brightness matters", 0.4, 0, 1, 0.01, "", "Range", "At 0 only hue and saturation are compared"),
-     flag("invert", "Keep only this colour", False, "Range"), *REFINE_PARAMS, _VIEW),
+     fl("brightness", "Use brightness", 0.4, 0, 1, 0.01, "", "Range", "At 0 only hue and saturation are compared"),
+     flag("invert", "Keep it instead", False, "Range"), *REFINE_PARAMS, _VIEW),
     cpu=_color_key,
     gpu=refine_gpu("""
 fn matte(px: vec2i) -> f32 {

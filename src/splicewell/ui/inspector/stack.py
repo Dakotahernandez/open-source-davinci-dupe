@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from ...effects import registry
 from ...model.types import EffectInstance
 from ..icons import icon
+from ..stabilize_row import StabilizeRow
 from ..theme import color
 from ..widgets import EffectEditor, Section, sync_for
 from ..widgets.paths import find_owner, is_locked
@@ -181,6 +182,8 @@ class EffectStack(QWidget):
         card.effect_id = e.id
         card.header.setToolTip(((d.description + "\n") if d and d.description else "") + "Drag to change the order")
         editor = EffectEditor(self.session, lambda: self.ids(), ("effects", e.id if single else n))
+        if single and e.type == "repair.stabilize":
+            card.add(StabilizeRow(self.session, self.services, self.ids()[0], e.id))
         card.add(editor)
         card.editor = editor
         card.opened.connect(lambda on, i=e.id: self._closed.discard(i) if on else self._closed.add(i))

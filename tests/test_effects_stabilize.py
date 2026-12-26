@@ -8,7 +8,15 @@ from parity import check_parity
 from splicewell.effects import registry
 from splicewell.effects._lib import fbm, pixels, samp
 from splicewell.effects.registry import RenderContext
-from splicewell.effects.stabilize import Analysis, analyse, corrections, motion_between, small_grey
+from splicewell.effects.stabilize import (
+    analyse,
+    analyse_clip,
+    corrections,
+    covers,
+    motion_between,
+    small_grey,
+)
+from splicewell.model import EffectInstance
 
 W, H = 384, 216
 
@@ -114,36 +122,62 @@ def test_hold_still_cancels_everything(world):
     assert np.stack([look(world, *m) for m in moves])[:, 60:-60, 80:-80, :3].std(0).mean() > 0.04
 
 
-def test_analysis_runs_in_its_own_thread_reports_and_stops(world):
+class Shot:
+    """A frame source whose picture moves one pixel to the right at every frame."""
+
+    def __init__(self, world):
+        self.world, self.threads = world, set()
+
+    def picture(self, path, kind, time, max_size=None):
+        self.threads.add(threading.current_thread().name)
+        return look(self.world, float(time) * 24)
+
+
+def project_with_shot():
     from dataclasses import replace
 
     from splicewell.model import Clip, MediaItem, VideoInfo, new_id, new_project, replace_track
 
     item = MediaItem(new_id(), "shot", path="shot.mov", kind="video", video=VideoInfo(W, H, Fraction(24)), duration=Fraction(1))
-    clip = Clip(new_id(), "media", "shot", 0, 12, media_id=item.id)
+    clip = Clip(new_id(), "media", "shot", 0, 12, media_id=item.id, effects=(EffectInstance("repair.stabilize", id="fx"),))
     p = new_project()
-    tl = p.timelines[0]
-    tl = replace_track(tl, replace(tl.video_tracks()[0], clips=(clip,)))
-    p = replace(p, media=(item,), timelines=(tl,))
-    who, seen = [], []
+    tl = replace_track(p.timelines[0], replace(p.timelines[0].video_tracks()[0], clips=(clip,)))
+    return replace(p, media=(item,), timelines=(tl,)), tl.id, clip.id
 
-    class Source:
-        def picture(self, path, kind, time, max_size=None):
-            who.append(threading.current_thread().name)
-            return look(world, float(time) * 24)
 
-    done = threading.Event()
-    job = Analysis(p, tl.id, clip.id, Source(), lambda n, total: seen.append((n, total)), lambda track, msg: done.set()).start()
-    assert done.wait(20) and job.message == "" and len(job.track) == 24
-    assert seen[-1] == (24, 24) and set(who) == {"stabilise"}
-    assert abs(job.track[-1][1] * W - 23) < 1
-    done.clear()
-    job = Analysis(p, tl.id, clip.id, Source(), lambda n, total: job.cancel(), lambda track, msg: done.set())
-    job.start()
-    assert done.wait(20) and job.track is None and job.message == ""
-    job = Analysis(p, tl.id, "nothing", Source()).start()
-    job.thread.join(5)
-    assert "Only video clips" in job.message
+def test_analyses_a_clip_with_its_handles_and_stops_when_told(world):
+    p, tl, clip = project_with_shot()
+    seen = []
+    track = analyse_clip(p, tl, clip, Shot(world), lambda n, total: seen.append((n, total)))
+    assert len(track) == 24 and seen[-1] == (24, 24) and abs(track[-1][1] * W - 23) < 1
+    assert covers(track, p, tl, clip) and not covers(track[:6], p, tl, clip)
+    assert analyse_clip(p, tl, clip, Shot(world), cancelled=lambda: True) == ()
+    with pytest.raises(ValueError, match="Only video clips"):
+        analyse_clip(p, tl, "nothing", Shot(world))
+
+
+def test_the_inspector_can_analyse_and_the_result_is_one_undo_step(qtbot, world):
+    from splicewell.ui.jobs import JobManager
+    from splicewell.ui.session import EditorSession
+    from splicewell.ui.stabilize_row import StabilizeRow
+
+    p, _tl, clip = project_with_shot()
+    s = EditorSession(p)
+
+    class Services:
+        jobs, media = JobManager(), Shot(world)
+
+    w = StabilizeRow(s, Services, clip, "fx")
+    qtbot.addWidget(w)
+    assert w.button.text() == "Analyse clip" and "Not analysed" in w.note.text()
+    w.button.click()
+    assert w.button.text() == "Cancel"
+    qtbot.waitUntil(lambda: bool(s.timeline.find_clip(clip)[1].effects[0].params.get("track")), timeout=20000)
+    qtbot.waitUntil(lambda: w.button.text() == "Analyse again", timeout=2000)
+    assert "MainThread" not in Services.media.threads
+    s.undo()
+    assert "track" not in s.timeline.find_clip(clip)[1].effects[0].params
+    Services.jobs.close()
 
 
 def test_a_saved_path_survives_the_project_file():

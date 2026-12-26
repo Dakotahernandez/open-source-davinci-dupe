@@ -27,7 +27,7 @@ EPS = 1e-5
 # --- parameters used by many effects -------------------------------------------------------------
 
 def edge_param(default="extend", group="") -> ParamDef:
-    return ParamDef("edge", "Outside the frame", "choice", default, choices=EDGES, animatable=False, group=group,
+    return ParamDef("edge", "Past the edge", "choice", default, choices=EDGES, animatable=False, group=group,
                     tooltip="What to use where the effect reaches past the edge of the picture")
 
 

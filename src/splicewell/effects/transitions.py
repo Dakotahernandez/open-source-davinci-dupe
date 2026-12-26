@@ -263,7 +263,7 @@ def _barn(x, y, p, ctx, u):
     return (r - f, 0, r) if p["close"] else (f, 0, r)
 
 
-wipe("transition.barn", "Barn doors", (fl("angle", "Angle", 0, -180, 180, 1, "deg", tip="0 opens sideways, 90 up and down"), flag("close", "Close instead of open")), _barn,
+wipe("transition.barn", "Barn doors", (fl("angle", "Angle", 0, -180, 180, 1, "deg", tip="0 opens sideways, 90 up and down"), flag("close", "Close")), _barn,
      "let a = radians(p.angle); let v = vec2f(cos(a), sin(a)); let r = dot(abs(v), n) * 0.5; let f = abs(dot(q - n * 0.5, v)); return vec3f(select(f, r - f, p.close > 0.5), 0.0, r);",
      description="Two edges part from the middle", tags=("doors", "split"))
 
@@ -636,7 +636,7 @@ def _glitch(a, b, p, ctx, t):
 
 transition("transition.glitch", "Glitch", (
     fl("amount", "Amount", 100, 0, 200, 1, "%"), fl("blocks", "Block height", 45, 2, 400, 1, "px"), fl("split", "Colour split", 24, 0, 200, 1, "px"),
-    flag("per_frame", "Change at every frame", tip="Off changes 14 times over the whole transition")), _glitch, """
+    flag("per_frame", "Every frame", tip="Off changes 14 times over the whole transition")), _glitch, """
 fn run(q: vec2f, n: vec2f, t: f32) -> vec4f {
   let s = p.sd; let bh = max(p.blocks * ctx.scale, 1.0); let row = floor(q.y / bh); let cell = floor(q.x / (bh * 3.0));
   var slip = (fx_hash(vec2f(row, 0.0), s) - 0.5) * select(0.0, 1.0, fx_hash(vec2f(row, 1.0), s) < 0.45 * p.k + 0.05) * p.k * n.x * 0.4;
@@ -785,7 +785,7 @@ def _peel(a, b, p, ctx, t):
 
 transition("transition.peel", "Page peel", (
     fl("angle", "Angle", 35, -80, 80, 1, "deg", tip="Which corner lifts. 0 turns the page like a book"), fl("radius", "Roll size", 14, 2, 60, 0.5, "%", tip="As a part of the picture height"),
-    colour("paper", "Back of the page", (0.93, 0.92, 0.9, 1.0)), _ease_param()), _peel, """
+    colour("paper", "Paper back", (0.93, 0.92, 0.9, 1.0)), _ease_param()), _peel, """
 fn page(q: vec2f, n: vec2f, u: vec2f, k: f32) -> vec4f { return fx_at(q + u * k, n, 1.0); }
 fn run(q: vec2f, n: vec2f, t: f32) -> vec4f {
   let u = vec2f(-p.ux, -p.uy); let r = p.r; let d = dot(q - n * 0.5, u) - p.at; let s = clamp(d / r, 0.0, 1.0); let th = asin(s);

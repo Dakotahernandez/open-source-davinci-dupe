@@ -12,7 +12,6 @@ frame to places in each later one.
 from __future__ import annotations
 
 import math
-import threading
 from collections.abc import Callable, Iterable
 from fractions import Fraction
 from functools import lru_cache
@@ -172,44 +171,34 @@ def clip_times(project, timeline_id: str, clip_id: str) -> tuple[object, list[Fr
     return item, [Fraction(n) / fps for n in range(first, last + 1)]
 
 
-class Analysis:
-    """Measures a clip in a thread of its own.
+def analyse_clip(project, timeline_id: str, clip_id: str, source, report: Callable[[int, int], None] | None = None,
+                 cancelled: Callable[[], bool] = lambda: False) -> Track:
+    """The camera path of a clip, for its ``track`` param. Slow: call it on a worker thread.
 
-    ``on_progress(done, total)`` and ``on_done(track or None, message)`` are called from that thread, so a
-    window must pass them on with a signal. ``cancel()`` stops it, and then on_done gets None and "".
+    ``source`` is a FrameSource and ``report(done, total)`` hears how far it is. Raises ValueError, worded
+    for people, when there is nothing to analyse. Empty when cancelled.
     """
+    found = clip_times(project, timeline_id, clip_id)
+    if found is None:
+        raise ValueError("Only video clips can be stabilised.")
+    item, times = found
+    frames = ((float(t), source.picture(item.path, item.kind, t, (SIZE * 2, SIZE * 2))) for t in times)
+    track = analyse(frames, (lambda n: report(n, len(times))) if report else None, cancelled)
+    if track and all(r[1:] == (0.0, 0.0, 0.0, 0.0) for r in track[1:]) and len(track) > 1 and source.picture(item.path, item.kind, times[0], (64, 64)) is None:
+        raise ValueError("The clip's file could not be read. Relink it and try again.")
+    return track
 
-    def __init__(self, project, timeline_id: str, clip_id: str, source, on_progress=None, on_done=None):
-        self._stop = threading.Event()
-        self._args = (project, timeline_id, clip_id, source, on_progress, on_done)
-        self.track: Track | None = None
-        self.message = ""
-        self.thread = threading.Thread(target=self._run, name="stabilise", daemon=True)
 
-    def start(self) -> Analysis:
-        self.thread.start()
-        return self
-
-    def cancel(self) -> None:
-        self._stop.set()
-
-    def _run(self) -> None:
-        project, timeline_id, clip_id, source, on_progress, on_done = self._args
-        try:
-            found = clip_times(project, timeline_id, clip_id)
-            if found is None:
-                self.message = "Only video clips can be stabilised."
-            else:
-                item, times = found
-                size = (SIZE * 2, SIZE * 2)
-                frames = ((float(t), source.picture(item.path, item.kind, t, size)) for t in times)
-                track = analyse(frames, (lambda n: on_progress(n, len(times))) if on_progress else None, self._stop.is_set)
-                if not self._stop.is_set():
-                    self.track = track
-        except Exception as e:  # a broken file must end in a message, not in a dead thread
-            self.message = f"The clip could not be analysed: {e}"
-        if on_done:
-            on_done(self.track, self.message)
+def covers(track: Track, project, timeline_id: str, clip_id: str) -> bool:
+    """Whether a stored path still reaches every frame the clip shows."""
+    tl = project.timeline(timeline_id)
+    found = tl.find_clip(clip_id) if tl else None
+    if not track or not found:
+        return False
+    clip = found[1]
+    ends = [float(source_time(clip, f, tl.fps)) for f in (0, clip.duration / 2, clip.duration - 1)]
+    slack = 1.5 / float(tl.fps)
+    return track[0][0] - slack <= min(ends) and max(ends) <= track[-1][0] + slack
 
 
 # --- Smoothing and drawing -------------------------------------------------------------------------
@@ -281,7 +270,7 @@ warp("repair.stabilize", "Stabilise", (
     fl("smooth", "Smoothness", 0.8, 0.05, 5, 0.05, "s", tip="Shakes shorter than this go, and slower movement stays"), fl("strength", "Strength", 100, 0, 100, 1, "%"),
     flag("turn", "Steady turning", True), flag("scale", "Steady zooming", True),
     choice("borders", "Borders", "zoom", (("zoom", "Zoom in to hide them"), ("mirror", "Fill them by mirroring"), ("clear", "Leave them transparent")), "Framing"),
-    fl("limit", "Most zoom allowed", 140, 100, 300, 1, "%", "Framing", "Very shaky shots may need more. Borders that still show are mirrored"),
+    fl("limit", "Zoom limit", 140, 100, 300, 1, "%", "Framing", "Very shaky shots may need more. Borders that still show are mirrored"),
     fl("zoom", "Extra zoom", 100, 50, 300, 1, "%", "Framing"),
     ParamDef("track", "Camera path", "data", (), animatable=False)),
     _where, "let d = q - n * 0.5; return n * 0.5 + vec2f(d.x * p.ar - d.y * p.ai + p.br, d.x * p.ai + d.y * p.ar + p.bi);", edge=None,

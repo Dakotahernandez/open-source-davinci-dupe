@@ -29,7 +29,7 @@ from .registry import EffectDef, GpuEffect, register
 
 # --- Gaussian and box ----------------------------------------------------------------------------
 
-_KEEP = flag("keep_alpha", "Keep the outline", tip="Blur the colour only and leave transparency as it is")
+_KEEP = flag("keep_alpha", "Keep outline", tip="Blur the colour only and leave transparency as it is")
 _LINK = flag("linked", "Same both ways", True, tip="Use the horizontal amount for the vertical one too")
 
 

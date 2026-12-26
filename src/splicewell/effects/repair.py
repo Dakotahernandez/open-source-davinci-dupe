@@ -118,10 +118,10 @@ def _noise_uniforms(p, ctx):
 
 register(EffectDef(
     "repair.denoise", "Reduce noise", "repair",
-    (fl("luma", "Brightness noise", 25, 0, 100, 0.5, "%", tip="Raise it until grain in flat areas is gone, then stop"),
-     fl("chroma", "Colour noise", 40, 0, 100, 0.5, "%", tip="Coloured speckles can take much more than brightness"),
+    (fl("luma", "Brightness", 25, 0, 100, 0.5, "%", tip="Raise it until grain in flat areas is gone, then stop"),
+     fl("chroma", "Colour", 40, 0, 100, 0.5, "%", tip="Coloured speckles can take much more than brightness"),
      integer("size", "Speckle size", 3, 1, 4, tip="Raise it for coarse, blotchy noise"),
-     fl("keep", "Keep original grain", 0.1, 0, 1, 0.01, tip="Mixes some of the original back, so skin does not look like plastic")),
+     fl("keep", "Keep grain", 0.1, 0, 1, 0.01, tip="Mixes some of the original back, so skin does not look like plastic")),
     cpu=_denoise,
     gpu=GpuEffect(lambda p, ctx: (shader(_YCC), *(_noise_round(i) for i in range(int(p["size"]))), _NOISE_END),
                   uniforms=_noise_uniforms, uniform_names=tuple(f"{n}{i}" for i in range(4) for n in ("st", "sl", "sc"))),
@@ -157,8 +157,8 @@ def _temporal(img, p, ctx):
 
 register(EffectDef(
     "repair.denoise_temporal", "Reduce noise over time", "repair",
-    (fl("strength", "Strength", 30, 0, 100, 0.5, "%"), integer("frames", "Frames each side", 2, 1, 5, tip="More frames smooth more and take longer"),
-     choice("protect", "Protect movement", "normal", (("light", "A little"), ("normal", "Normal"), ("strong", "A lot")),
+    (fl("strength", "Strength", 30, 0, 100, 0.5, "%"), integer("frames", "Frames around", 2, 1, 5, tip="More frames smooth more and take longer"),
+     choice("protect", "Keep movement", "normal", (("light", "A little"), ("normal", "Normal"), ("strong", "A lot")),
             tip="Raise it if moving things leave trails")),
     cpu=_temporal, temporal=True,
     description="Averages each still part of the picture with the frames around it, which keeps detail sharp",
@@ -205,9 +205,9 @@ def _deflicker(img, p, ctx):
 register(EffectDef(
     "repair.deflicker", "Remove flicker", "repair",
     (fl("strength", "Strength", 100, 0, 100, 1, "%"),
-     integer("frames", "Frames each side", 5, 1, 15, tip="Longer than one flicker, shorter than real changes of light"),
+     integer("frames", "Frames around", 5, 1, 15, tip="Longer than one flicker, shorter than real changes of light"),
      choice("mode", "Kind", "whole", (("whole", "Whole picture"), ("bands", "Rolling bands")), tip="Rolling bands come from lamps and screens"),
-     flag("color", "Even out colour too", True)),
+     flag("color", "Colour too", True)),
     cpu=_deflicker, temporal=True,
     description="Steadies brightness that pulses from frame to frame, as in time-lapse shots and under some lamps",
     identity=lambda p: p["strength"] <= 0,

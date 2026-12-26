@@ -31,7 +31,7 @@ from ._lib import (
 )
 from .registry import EffectDef, GpuEffect, register
 
-_ONLY = flag("only", "Show the light alone", False, tip="Shows what is added, on black, to help you set it up")
+_ONLY = flag("only", "Light only", False, tip="Shows what is added, on black, to help you set it up")
 
 
 def _bright(img, p):
@@ -65,7 +65,7 @@ fn add_light(c: vec4f, light: vec3f, add: bool) -> vec4f {
 """
 _BLEND = choice("mode", "Blend", "screen", (("screen", "Gentle"), ("add", "Strong")), "", "Gentle never washes out bright parts")
 _THRESHOLD = (fl("threshold", "Threshold", 0.6, 0, 1, 0.005, "", "Source", "Only parts brighter than this give off light"),
-              fl("knee", "Threshold softness", 0.3, 0, 1, 0.005, "", "Source"))
+              fl("knee", "Soft threshold", 0.3, 0, 1, 0.005, "", "Source"))
 
 
 def _black(light):

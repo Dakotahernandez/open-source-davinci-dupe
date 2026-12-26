@@ -161,7 +161,7 @@ def _ripple(x, y, p, ctx):
 
 warp("distort.ripple", "Ripple", (
     fl("height", "Height", 12, 0, 200, 0.5, "px"), fl("wavelength", "Wavelength", 90, 5, 1000, 1, "px"), fl("speed", "Speed", 1, -10, 10, 0.05, tip="Waves each second"),
-    fl("fade", "Fade with distance", 0.3, 0, 1, 0.01), centre_param()), _ripple, """
+    fl("fade", "Fade out", 0.3, 0, 1, 0.01), centre_param()), _ripple, """
 let c = p.center * n; let d = q - c; let r = length(d);
 let f = sin(6.283185307 * (r / max(p.wavelength * ctx.scale, 1.0) - ctx.time * p.speed)) * p.height * ctx.scale * exp(-r / n.y * p.fade * 4.0) * clamp(r / 4.0, 0.0, 1.0);
 return q + d * f / max(r, 1e-3);""", edge="mirror",
@@ -247,7 +247,7 @@ def _polar(x, y, p, ctx):
 
 
 warp("distort.polar", "Polar", (
-    choice("mode", "Do", "wrap", (("wrap", "Wrap into a circle"), ("unwrap", "Unroll a circle"))), flag("flip", "Bottom at the centre", True), fl("turn", "Turn", 0, -360, 360, 0.5, "deg"),
+    choice("mode", "Do", "wrap", (("wrap", "Wrap into a circle"), ("unwrap", "Unroll a circle"))), flag("flip", "Bottom inside", True), fl("turn", "Turn", 0, -360, 360, 0.5, "deg"),
     fl("zoom", "Size", 1, 0.1, 4, 0.01), centre_param()), _polar, """
 let c = p.center * n; let reach = n.y * 0.5 * p.zoom; let turn = radians(p.turn);
 if (p.mode < 0.5) {
@@ -344,7 +344,7 @@ warp("distort.shake", "Camera shake", (
     fl("amount", "Amount", 100, 0, 400, 1, "%"),
     choice("style", "Style", "hand", (("hand", "Handheld"), ("weave", "Film gate weave")), tip="Gate weave is the small unsteadiness of a film projector"),
     fl("speed", "Speed", 1, 0, 20, 0.05), fl("move_x", "Sideways", 14, 0, 300, 0.5, "px"), fl("move_y", "Up and down", 14, 0, 300, 0.5, "px"),
-    fl("rotate", "Turn", 0.5, 0, 20, 0.05, "deg"), flag("hide_edges", "Zoom to hide the edges", True)), _shake, """
+    fl("rotate", "Turn", 0.5, 0, 20, 0.05, "deg"), flag("hide_edges", "Hide edges", True)), _shake, """
 let c = n * 0.5; let d = q - c - vec2f(p.sx, p.sy); return c + vec2f(d.x * p.ck + d.y * p.sk, -d.x * p.sk + d.y * p.ck);""", edge="mirror",
      uniforms=_shake_values, names=("sx", "sy", "ck", "sk"),
      description="Handheld movement or the slight wander of projected film, the same on every render",
