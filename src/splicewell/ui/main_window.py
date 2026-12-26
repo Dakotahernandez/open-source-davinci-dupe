@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, PROJECT_SUFFIX
+from . import interchange
 from .documents import Documents
 from .jobs_view import JobsButton
 from .menus import MenuBuilder
@@ -217,6 +218,7 @@ class MainWindow(QMainWindow):
         a.add("file.archive", "Collect project and media...", self._archive, "", "File", "project", enabled=have)
         a.add("file.project_settings", "Project settings...",
               lambda: self._dialog("project_settings", "ProjectSettingsDialog", s, self.services), "", "File", "project")
+        interchange.install(s, self.services, self)
         a.add("file.welcome", "Welcome screen", self.show_welcome, "", "File", "close")
         a.add("file.close", "Close project", d.close_project, "Ctrl+Shift+W", "File", "close")
         a.add("file.quit", "Quit", self.close, "Ctrl+Q", "File", "quit")

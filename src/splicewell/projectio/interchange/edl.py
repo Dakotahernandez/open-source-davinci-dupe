@@ -206,7 +206,7 @@ def _channels(text: str) -> tuple[str, ...]:
     return (*out, *(f"A{n or 1}" for n in _CHANNEL.findall(text)))
 
 
-def read(data: bytes, path: Path | None = None, fps=None) -> Imported:
+def read(data: bytes, path: Path | None = None, fps=None, like=None) -> Imported:
     text = decode_text(data)
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     warn = Warnings()
@@ -221,7 +221,7 @@ def read(data: bytes, path: Path | None = None, fps=None) -> Imported:
         fps = Fraction(int(note.group(1)), int(note.group(2)))
     else:
         top = max(int(re.split(r"[:;.,]", m.group(k))[-1]) for m in found for k in range(6, 10))
-        fps = _guess(top, drop)
+        fps = Fraction(like) if like is not None and nominal(like) > top and (can_drop(like) or not drop) else _guess(top, drop)
         warn.add(f"The EDL does not say its frame rate. It was read at {float(fps):.2f}.".replace(".00.", "."))
     drop = drop and can_drop(fps)
 

@@ -56,8 +56,11 @@ def export_timeline(project: Project, timeline_id: str, path: str | Path, format
     return warnings
 
 
-def import_timelines(path: str | Path, fps=None) -> Imported:
-    """Read an .otio, .fcpxml, .fcpxmld or .edl file. ``fps`` is for EDLs, which do not say theirs."""
+def import_timelines(path: str | Path, fps=None, like=None) -> Imported:
+    """Read an .otio, .fcpxml, .fcpxmld or .edl file.
+
+    An EDL does not say its frame rate. Give it as ``fps`` when it is known; ``like`` is only a guess,
+    used when the file has no hint of its own and its timecode fits."""
     path = Path(path)
     kind = path.suffix.lower().lstrip(".")
     if kind == "fcpxmld":  # a folder with the document inside
@@ -66,7 +69,7 @@ def import_timelines(path: str | Path, fps=None) -> Imported:
         data = path.read_bytes()
     except OSError as e:
         raise InterchangeError(f"{path.name} could not be read: {e.strerror or e}.") from e
-    readers = {"otio": lambda: otio.read(data, path), "fcpxml": lambda: fcpxml.read(data, path), "edl": lambda: edl.read(data, path, fps)}
+    readers = {"otio": lambda: otio.read(data, path), "fcpxml": lambda: fcpxml.read(data, path), "edl": lambda: edl.read(data, path, fps, like)}
     if kind not in readers:
         raise InterchangeError(f"Splicewell cannot open {path.suffix or 'this kind of'} files as timelines.")
     try:
