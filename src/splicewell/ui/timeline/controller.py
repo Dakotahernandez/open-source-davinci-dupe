@@ -549,11 +549,12 @@ class TimelineController(QObject):
         room = min(want, *(2 * x for x in (tail, head) if x is not None)) if (tail, head) != (None, None) else want
         return (room, True) if room >= 4 else (want, False)
 
-    def put_transition(self, tl: Timeline, type_id: str, a: Clip | None, b: Clip | None, want: int) -> Timeline:
+    def put_transition(self, tl: Timeline, type_id: str, a: Clip | None, b: Clip | None, want: int, params: dict | None = None) -> Timeline:
         d, ok = self.fit_transition(tl, a, b, want)
         if not ok:
             self.say("These clips have no spare footage at the cut, so the edge frames are held during the transition")
-        return ops.add_transition(tl, a.id if a else "", b.id if b else "", type_id, d, "center" if a and b else ("end" if a else "start"))
+        return ops.add_transition(tl, a.id if a else "", b.id if b else "", type_id, d, "center" if a and b else ("end" if a else "start"),
+                                  params=params or None)
 
     def add_default_transition(self) -> None:
         tl = self.tl
@@ -593,23 +594,24 @@ class TimelineController(QObject):
 
         self.edit("Add transition", go)
 
-    def drop_effect(self, type_id: str, track: Track | None, frame: int, reach: float) -> bool:
+    def drop_effect(self, type_id: str, track: Track | None, frame: int, reach: float, params: dict | None = None, name: str = "") -> bool:
         """Put an effect where it was dropped: on the clip there, on the nearest cut, or as a new clip."""
         d = registry.get(type_id)
         if d is None or track is None or track.locked:
             return False
+        params, name = params or {}, name or d.name
         if d.category == "transition":
             cut = self.cut_near(frame, [track], reach)
-            return bool(cut) and self.edit("Add transition", lambda tl: self.put_transition(tl, type_id, cut[1], cut[2], self.transition_frames))
+            return bool(cut) and self.edit("Add transition", lambda tl: self.put_transition(tl, type_id, cut[1], cut[2], self.transition_frames, params))
         if d.category in ("generator", "title"):
             if track.kind != "video":
                 return False
-            clip = Clip(new_id(), d.category, d.name, frame, self.second * 5, generator=EffectInstance(type_id))
+            clip = Clip(new_id(), d.category, name, frame, self.second * 5, generator=EffectInstance(type_id, params))
             return self._edit_and_select(f"Add {d.category}", lambda tl: ops.overwrite(tl, {track.id: [clip]}, frame))
         clip = next((c for c in track.clips if c.start <= frame < c.end), None)
         if clip is None or (d.category in AUDIO_CATEGORIES) != (track.kind == "audio") or d.category == "matte":
             return False
-        if self._clips(f"Add {d.name.lower()}", {clip.id}, lambda c: replace(c, effects=c.effects + (EffectInstance(type_id),))):
+        if self._clips(f"Add {name.lower()}", {clip.id}, lambda c: replace(c, effects=c.effects + (EffectInstance(type_id, params),))):
             self.session.set_selection({clip.id})
             return True
         return False

@@ -788,7 +788,7 @@ class TimelineCanvas(QWidget):
                 return {"kind": "media", "items": items, "part": part} if items else None
             if mime.hasFormat(EFFECT_MIME):
                 d = json.loads(bytes(mime.data(EFFECT_MIME)).decode())
-                return {"kind": "effect", "type": d["type"]}
+                return {"kind": "effect", "type": d["type"], "name": str(d.get("name") or ""), "params": _tuples(d.get("params") or {})}
         except (ValueError, KeyError, TypeError):
             return None
         if mime.hasUrls():
@@ -915,7 +915,7 @@ class TimelineCanvas(QWidget):
             a, b = (n // 2 if cut[1] and cut[2] else n if cut[1] else 0), 0
             b = n - a
             d["boxes"], d["frame"] = [(y, row.h, at - a, at + b, True)], at
-            d["tip"] = [e.name]
+            d["tip"] = [d["name"] or e.name]
             return True
         if e.category in ("generator", "title"):
             if t.kind != "video":
@@ -926,7 +926,7 @@ class TimelineCanvas(QWidget):
             if near is not None and abs(near - f) * v.ppf <= g.SNAP_PX:
                 d["frame"] = d["snap"] = near
             d["boxes"] = [(y, row.h, d["frame"], d["frame"] + self.ctrl.second * 5, True)]
-            d["tip"] = [e.name]
+            d["tip"] = [d["name"] or e.name]
             return True
         clip = next((c for c in t.clips if c.start <= f < c.end), None)
         want = "audio" if e.category == "audio" else "video"
@@ -934,7 +934,7 @@ class TimelineCanvas(QWidget):
             d["tip"] = ["Drop it on a clip" if t.kind == want else ("This effect is for sound" if want == "audio" else "This effect is for pictures")]
             return False
         d["boxes"] = [(y, row.h, clip.start, clip.end, True)]
-        d["tip"] = [f"{e.name} on {clip.name}"]
+        d["tip"] = [f"{d['name'] or e.name} on {clip.name}"]
         return True
 
     def dropEvent(self, e) -> None:
@@ -947,7 +947,7 @@ class TimelineCanvas(QWidget):
         e.accept()
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         if d["kind"] == "effect":
-            self.ctrl.drop_effect(d["type"], d["row"].track, d["frame"], 60 / self.view.ppf)
+            self.ctrl.drop_effect(d["type"], d["row"].track, d["frame"], 60 / self.view.ppf, d["params"], d["name"])
         elif d["kind"] == "files":
             self.files_dropped.emit(d["paths"], {k: d[k] for k in ("frame", "video", "audio", "insert")})
         else:
@@ -956,6 +956,13 @@ class TimelineCanvas(QWidget):
 
     def place_items(self, items, where: dict) -> None:
         self.ctrl.place(items, where["frame"], "insert" if where["insert"] else "overwrite", where["video"], where["audio"], "Add clips")
+
+
+def _tuples(v):
+    """JSON has no tuples, and the model holds nothing that can be changed in place."""
+    if isinstance(v, dict):
+        return {k: _tuples(x) for k, x in v.items()}
+    return tuple(map(_tuples, v)) if isinstance(v, list) else v
 
 
 __all__ = ["EFFECT_MIME", "MEDIA_MIME", "RULER", "TimelineCanvas"]

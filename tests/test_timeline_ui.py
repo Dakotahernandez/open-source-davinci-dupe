@@ -399,6 +399,11 @@ def test_drop_effect_and_transition(d):
         _drop(d, mime, d.at(frame))
     assert [e.type for e in d.clips()[0].effects] == ["color.exposure"]
     assert d.tl.video_tracks()[0].transitions[0].type == "transition.dissolve"
+    mime = QMimeData()
+    mime.setData(EFFECT_MIME, json.dumps({"type": "generator.solid", "name": "Red", "params": {"color": [1, 0, 0, 1]}}).encode())
+    _drop(d, mime, d.at(300))
+    c = d.clips()[-1]
+    assert c.name == "Red" and c.kind == "generator" and c.generator.params["color"] == (1, 0, 0, 1)
 
 
 def test_source_placement(d):
