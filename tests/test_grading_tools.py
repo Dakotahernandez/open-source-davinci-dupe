@@ -257,7 +257,7 @@ def test_matte_view_draws_the_matte(tools):
 def test_copy_paste_bypass_and_apply(tools):
     t, s, act = tools.target, tools.session, tools.services.actions
     t.set("color.primaries", {"contrast": 1.3}, "Contrast")
-    tools.refresh()
+    act.refresh()
     act.trigger("grade.copy")
     act.trigger("grade.bypass")
     tools.refresh()

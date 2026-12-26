@@ -32,13 +32,25 @@ from . import (
     graph,
     lookfile,
 )
+from .bits import PIC, picture_list, tool_button
 from .builtin_looks import LOOKS, grade_of
-from .luts import PIC, picture_list
 from .nodes import to_image
-from .secondary import tool_button
 from .target import target_for
 
 TILE = QSize(88, 50)
+
+
+def sample_picture() -> np.ndarray:
+    """Sky over a warm horizon and dark ground, for showing looks while there is no clip to show them on."""
+    h, w = 72, 128
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32) / h
+    u = u * h / w
+    t = np.clip(v / 0.62, 0, 1)[..., None] ** 1.3
+    img = np.float32([0.27, 0.43, 0.68]) * (1 - t) + np.float32([0.94, 0.73, 0.52]) * t
+    for level, height, shade in ((0.60, 0.05, (0.38, 0.42, 0.46)), (0.72, 0.06, (0.22, 0.30, 0.18))):
+        ground = np.clip((v - level - height * np.sin(u * 7 + level * 20)) * 60, 0, 1)[..., None]
+        img = img * (1 - ground) + np.float32(shade) * ground
+    return np.dstack([img, np.ones((h, w))]).astype(np.float32)
 
 
 class LooksPanel(QWidget):
@@ -78,7 +90,10 @@ class LooksPanel(QWidget):
             w.itemDoubleClicked.connect(lambda it: self.use(it.data(Qt.UserRole)))
             w.currentItemChanged.connect(lambda _a, _b: self._picked())
             w.customContextMenuRequested.connect(self._menu)
+            w.keys = {k: lambda: self.picked and self.use(self.picked.id) for k in (Qt.Key_Return, Qt.Key_Enter)}
             self.stack.addWidget(w)
+        self.lists["saved"].keys |= {Qt.Key_Delete: lambda: self.picked and self.delete(self.picked.id),
+                                     Qt.Key_F2: lambda: self.picked and self.rename(self.picked.id)}
         self.empty = QLabel("Save a look with the camera button. It keeps the whole grade and a picture, and you can use it on any clip.")
         self.empty.setWordWrap(True)
         self.empty.setAlignment(Qt.AlignCenter)
@@ -138,7 +153,7 @@ class LooksPanel(QWidget):
         self.compare_button.setEnabled(bool(s and s.image))
         if s and self._comparing and s.image and s.id != self._comparing:
             self._compare(s)
-        self.services.actions.refresh()
+        self.target.refresh_commands()
 
     def refresh(self) -> None:
         stills = self.session.project.stills
@@ -176,9 +191,10 @@ class LooksPanel(QWidget):
     # ---- built-in looks on the current picture
     def _draw_builtin(self) -> None:
         base = self.target.base
-        if base is None or not self.isVisible():
+        if not self.isVisible():
             return
-        ctx = replace(self.target.base_ctx)
+        base = base[::2, ::2] if base is not None else sample_picture()  # the tiles are small
+        ctx = replace(self.target.base_ctx, width=base.shape[1], height=base.shape[0], scale=self.target.base_ctx.scale / 2)
         looks = {k: s.grade for k, s in self.builtin.items()}
 
         def job():
@@ -349,16 +365,6 @@ class LooksPanel(QWidget):
 
     def dropEvent(self, e) -> None:
         self.import_paths([u.toLocalFile() for u in e.mimeData().urls() if u.toLocalFile().lower().endswith(lookfile.SUFFIX)])
-
-    def keyPressEvent(self, e) -> None:
-        if e.key() == Qt.Key_Delete and self.tab == "saved" and self.picked:
-            self.delete(self.picked.id)
-        elif e.key() == Qt.Key_F2 and self.tab == "saved" and self.picked:
-            self.rename(self.picked.id)
-        elif e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.picked:
-            self.use(self.picked.id)
-        else:
-            super().keyPressEvent(e)
 
     def _menu(self, pos) -> None:
         w = self.lists[self.tab]

@@ -90,7 +90,7 @@ class ParamField(NumberField):
         q.setRenderHint(QPainter.Antialiasing)
         on = self.isEnabled()
         q.setPen(color("text_dim" if on else "text_faint"))
-        room = self.width() - 18 - q.fontMetrics().horizontalAdvance(self.text(True))
+        room = self.width() - 15 - q.fontMetrics().horizontalAdvance(self.text(True))
         if q.fontMetrics().horizontalAdvance(self.caption) > room:
             f = QFont(self.font())
             f.setPixelSize(11)

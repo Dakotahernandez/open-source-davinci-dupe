@@ -12,7 +12,7 @@ from ...effects import registry
 from ...engine.cpu import run_effects
 from ...engine.plan import fx_plans
 from . import graph
-from .secondary import tool_button
+from .bits import tool_button
 from .target import ORDER, GradeTarget
 
 RGB = tuple[float, float, float]

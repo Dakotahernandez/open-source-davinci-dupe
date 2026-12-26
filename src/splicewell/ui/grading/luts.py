@@ -6,34 +6,29 @@ import os
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
     QListWidgetItem,
     QMenu,
     QPushButton,
     QStackedLayout,
-    QStyle,
-    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
 from ...color import lut as luts
-from ..theme import color
+from .bits import PIC, picture_list, tool_button
 from .fields import ParamField
-from .secondary import tool_button
 from .target import GradeTarget
 
 EFFECT = "color.lut"
 SUFFIXES = (".cube", ".3dl")
 LIMIT = 2000  # files listed from one folder
-PIC = Qt.UserRole + 1
 
 
 def scan(folder: str) -> list[Path]:
@@ -45,78 +40,6 @@ def scan(folder: str) -> list[Path]:
         if len(out) >= LIMIT:
             return out[:LIMIT]
     return out
-
-
-class PictureTile(QStyledItemDelegate):
-    """A picture with its name below, used by the LUT list and the looks."""
-
-    def __init__(self, parent, size: QSize):
-        super().__init__(parent)
-        self.size = size
-
-    def sizeHint(self, _o, _i) -> QSize:
-        return QSize(self.size.width() + 10, self.size.height() + 28)
-
-    def paint(self, q: QPainter, o, index) -> None:
-        q.save()
-        q.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        r = QRectF(o.rect).adjusted(4, 3, -4, -3)
-        pic = QRectF(r.left(), r.top(), r.width(), r.height() - 20)
-        on, over = bool(o.state & QStyle.State_Selected), bool(o.state & QStyle.State_MouseOver)
-        path = QPainterPath()
-        path.addRoundedRect(pic, 4, 4)
-        q.fillPath(path, color("field"))
-        pm = index.data(PIC)
-        if isinstance(pm, QPixmap) and not pm.isNull():
-            q.save()
-            q.setClipPath(path)
-            k = max(pic.width() / pm.width(), pic.height() / pm.height())
-            s = QRectF(0, 0, pm.width() * k, pm.height() * k)
-            s.moveCenter(pic.center())
-            q.drawPixmap(s, pm, QRectF(pm.rect()))
-            q.restore()
-        q.setPen(QPen(color("accent" if on else "text_faint" if over else "line"), 2 if on else 1))
-        q.setBrush(Qt.NoBrush)
-        q.drawPath(path)
-        q.setPen(color("text" if on or over else "text_dim"))
-        text = q.fontMetrics().elidedText(index.data(Qt.DisplayRole) or "", Qt.ElideRight, int(r.width()) - 4)
-        q.drawText(QRectF(r.left() + 2, pic.bottom() + 2, r.width() - 4, 18), Qt.AlignLeft | Qt.AlignVCenter, text)
-        q.restore()
-
-
-class _Tiles(QListWidget):
-    """Tiles that share the width between them, so there is never an empty strip at the side."""
-
-    def __init__(self, size: QSize):
-        super().__init__()
-        self._least, self._shape = size.width(), size.height() / size.width()
-        self._tile = PictureTile(self, QSize(size))
-        self.setItemDelegate(self._tile)
-
-    def resizeEvent(self, e) -> None:
-        room = self.width() - self.verticalScrollBar().sizeHint().width() - 4
-        columns = max(1, (room + 4) // (self._least + 10))
-        w = room // columns - 10
-        if w > 20 and w != self._tile.size.width():
-            self._tile.size = QSize(w, round(w * self._shape))
-            self.scheduleDelayedItemsLayout()
-        super().resizeEvent(e)
-
-
-def picture_list(size: QSize, name: str) -> QListWidget:
-    """``size`` is the smallest picture; they grow to fill the width."""
-    w = _Tiles(size)
-    w.setViewMode(QListWidget.IconMode)
-    w.setResizeMode(QListWidget.Adjust)
-    w.setMovement(QListWidget.Static)
-    w.setUniformItemSizes(True)
-    w.setMouseTracking(True)
-    w.setSpacing(0)
-    w.setAccessibleName(name)
-    w.setVerticalScrollMode(QListWidget.ScrollPerPixel)
-    w.setContextMenuPolicy(Qt.CustomContextMenu)
-    w.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    return w
 
 
 class LutTool(QWidget):

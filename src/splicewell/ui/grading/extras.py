@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (
 from ...effects import registry
 from ..icons import icon
 from ..widgets import BoolField, ChoiceField, EffectEditor
+from .bits import tool_button
 from .fields import ParamField
-from .secondary import tool_button
 from .target import GradeTarget
 from .wheels import CHANNEL_COLORS
 

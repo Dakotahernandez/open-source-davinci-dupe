@@ -24,7 +24,7 @@ from ...color import scopes as measure
 from ..icons import icon
 from ..theme import color
 from . import glyphs  # noqa: F401  (adds the icons)
-from .secondary import tool_button
+from .bits import tool_button
 from .target import target_for
 from .worker import Worker
 

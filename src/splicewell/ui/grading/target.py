@@ -71,15 +71,39 @@ class GradeTarget(QObject):
         self._timer.timeout.connect(self._load_base)
         self._soon = QTimer(self, singleShot=True, interval=0)
         self._soon.timeout.connect(self.changed)
+        self._commands = QTimer(self, singleShot=True, interval=60)
+        self._commands.timeout.connect(services.actions.refresh)
+        self.changed.connect(self.refresh_commands)
+        self._seen: tuple | None = None
+        self._now: tuple[Clip | None, Grade, GradeNode] = (None, Grade(), self._spare)
+        self._moving: tuple[Grade | None, bool] = (None, False)
         session.project_changed.connect(self._project)
         session.project_opened.connect(self._all)
         session.timeline_changed.connect(lambda _t: self._all())
         session.selection_changed.connect(self._all)
         session.node_changed.connect(lambda _n: self._soon.start())
-        session.playhead_changed.connect(lambda _f: self._all())
+        session.playhead_changed.connect(self._playhead)
 
     def _project(self, old, new) -> None:
         self._all()
+
+    def _playhead(self, _f: int) -> None:
+        """Playback moves the playhead for every frame, so read again only when something can differ."""
+        old = self._now
+        if old[0] is not self.clip or self._has_keys(self.grade):
+            self._soon.start()
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def _has_keys(self, g: Grade) -> bool:
+        if self._moving[0] is not g:
+            self._moving = (g, any(isinstance(v, Animated) for n in g.nodes for e in (*n.effects, *n.matte) for v in e.params.values()))
+        return self._moving[1]
+
+    def refresh_commands(self) -> None:
+        """Bring menus and buttons up to date shortly, once for many changes."""
+        if not self._commands.isActive():
+            self._commands.start()
 
     def _all(self) -> None:
         self._soon.start()
@@ -87,9 +111,20 @@ class GradeTarget(QObject):
             self._timer.start()
 
     # ---- what is being graded
-    @property
-    def clip(self) -> Clip | None:
-        """The clip being graded, or None at timeline level or when nothing here has a picture."""
+    def _look(self) -> tuple[Clip | None, Grade, GradeNode]:
+        """The clip, the tidy grade and the node. Asked for many times over, so kept until something moves."""
+        s = self.session
+        seen = (s.project, s.timeline_id, s.playhead, s.selection, s.node_id, self.level)
+        old = self._seen
+        if old is None or old[0] is not seen[0] or old[1:] != seen[1:]:
+            c = self._find_clip()
+            g = c.grade if c else s.timeline.grade if s.timeline and self.level == "timeline" else Grade()
+            g = graph.tidy(g) if g.nodes else replace(g, nodes=(self._spare,))
+            self._now = (c, g, graph.node(g, s.node_id) or g.nodes[-1])
+            self._seen = seen
+        return self._now
+
+    def _find_clip(self) -> Clip | None:
         if self.level == "timeline":
             return None
         c = self.session.current_clip()
@@ -97,6 +132,11 @@ class GradeTarget(QObject):
             return None
         track, _ = self.session.timeline.find_clip(c.id)
         return c if track.kind == "video" else None
+
+    @property
+    def clip(self) -> Clip | None:
+        """The clip being graded, or None at timeline level or when nothing here has a picture."""
+        return self._look()[0]
 
     @property
     def active(self) -> bool:
@@ -128,13 +168,11 @@ class GradeTarget(QObject):
     @property
     def shown(self) -> Grade:
         """The grade in tidy order, with a stand-in node when it has none yet."""
-        g = self.grade
-        return graph.tidy(g) if g.nodes else replace(g, nodes=(self._spare,))
+        return self._look()[1]
 
     @property
     def node(self) -> GradeNode:
-        g = self.shown
-        return graph.node(g, self.session.node_id) or g.nodes[-1]
+        return self._look()[2]
 
     @property
     def shapes(self) -> tuple[EffectInstance, ...]:

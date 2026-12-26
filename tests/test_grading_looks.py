@@ -127,3 +127,17 @@ def test_fresh_grade_runs_the_same():
     g = grade_of(LOOKS[-1])
     img, ctx = ramp(), RenderContext(64, 36, 0.03)
     assert np.array_equal(run_grade(img, grade_plan(g, 0), ctx), run_grade(img, grade_plan(graph.fresh(g), 0), ctx))
+
+
+def test_delete_in_the_list_is_not_the_window_shortcut(panel, qtbot):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    panel.grab_still()
+    w = panel.lists["saved"]
+    e = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Delete, Qt.NoModifier)
+    e.ignore()
+    w.event(e)
+    assert e.isAccepted()
+    qtbot.keyClick(w, Qt.Key_Delete)
+    assert panel.session.project.stills == ()

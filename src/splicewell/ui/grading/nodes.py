@@ -23,6 +23,7 @@ from ...model.types import GRADE_INPUT, Grade, GradeNode
 from ..icons import icon, pixmap
 from ..theme import color
 from . import glyphs, graph  # noqa: F401  (glyphs adds the icons)
+from .bits import tool_button
 from .target import GradeTarget, target_for
 
 W, H, TITLE = 128.0, 92.0, 20.0
@@ -535,7 +536,7 @@ class NodeCanvas(QWidget):
         q.fillRect(self.rect_(), color("bg"))
         if not self.target.active:
             q.setPen(color("text_dim"))
-            q.drawText(self.rect_(), Qt.AlignCenter | Qt.TextWordWrap, "Pick a clip on the timeline to grade it")
+            q.drawText(self.rect_(), Qt.AlignCenter | Qt.TextWordWrap, "There is no picture here to grade.\nMove the playhead to a clip, or grade the whole timeline.")
             return
         g = self.target.shown
         q.translate(self.width() / 2, self.height() / 2)
@@ -684,8 +685,15 @@ class NodesPanel(QWidget):
         self.name = QLabel()
         self.name.setProperty("role", "dim")
         self.name.setMinimumWidth(0)
-        bar.addSpacing(6)
+        self.steps = []
+        for glyph, tip, way in (("chevron_left", "Go to the clip before", -1), ("chevron_right", "Go to the next clip", 1)):
+            b = tool_button(glyph, tip, lambda way=way: self.step_clip(way))
+            b.setFixedWidth(20)
+            self.steps.append(b)
+        bar.addSpacing(4)
+        bar.addWidget(self.steps[0])
         bar.addWidget(self.name, 1)
+        bar.addWidget(self.steps[1])
         self._commands(bar)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -706,11 +714,11 @@ class NodesPanel(QWidget):
             ("grade.toggle_node", "Turn node on or off", c.toggle_selected, "Ctrl+D", "power", "nodes", True),
             ("grade.rename_node", "Rename node", c.rename, "", None, "nodes", False),
             ("grade.delete_node", "Delete node", c.delete_selected, "", None, "nodes", False),
-            ("grade.tidy_nodes", "Tidy up nodes", c.tidy_up, "", "node_tidy", "node view", True),
+            ("grade.tidy_nodes", "Tidy up nodes", c.tidy_up, "", "node_tidy", "node view", False),
             ("grade.fit_nodes", "Show all nodes", c.fit, "", "node_fit", "node view", True),
         )
         for cid, label, fn, key, glyph, group, shown in items:
-            a = add(cid, label, fn, key, "Grade", group, enabled=ok, icon=icon(glyph) if glyph else None)
+            a = add(cid, label, fn, key, "Grade", group, enabled=ok, icon=icon(glyph, 18) if glyph else None)
             tip = label + (f" ({QKeySequence(key).toString(QKeySequence.NativeText)})" if key else "")
             a.setToolTip(tip)
             if shown:
@@ -719,16 +727,40 @@ class NodesPanel(QWidget):
                 b.setIconSize(QSize(18, 18))
                 bar.addWidget(b)
 
+        add("grade.previous_clip", "Grade the clip before", lambda: self.step_clip(-1), "Alt+Up", "Grade", "clips", enabled=lambda: self.neighbour(-1) is not None)
+        add("grade.next_clip", "Grade the next clip", lambda: self.step_clip(1), "Alt+Down", "Grade", "clips", enabled=lambda: self.neighbour(1) is not None)
+
+    # ---- moving between clips
+    def neighbour(self, way: int):
+        """The next clip with a picture on this clip's track, or on any track when nothing is being graded."""
+        tl, here = self.session.timeline, self.target.clip
+        if tl is None:
+            return None
+        tracks = [t for t in tl.video_tracks() if here is None or any(c.id == here.id for c in t.clips)]
+        at = here.start if here else self.session.playhead
+        clips = sorted((c for t in tracks for c in t.clips), key=lambda c: c.start)
+        near = [c for c in clips if (c.start > at if way > 0 else c.start < at)]
+        return (near[0] if way > 0 else near[-1]) if near else None
+
+    def step_clip(self, way: int) -> None:
+        c = self.neighbour(way)
+        if c is not None:
+            if self.session.selection:
+                self.session.set_selection({c.id})
+            self.session.set_playhead(c.start)
+
     def refresh(self) -> None:
         t = self.target
         clip = t.clip
+        for b, way in zip(self.steps, (-1, 1), strict=True):
+            b.setVisible(t.level == "clip")
+            b.setEnabled(self.neighbour(way) is not None)
         text = "" if t.level == "timeline" or clip is None else clip.name
         if t.active and not t.grade.enabled:
             text = "Bypassed" + (f": {text}" if text else "")
         w = max(20, self.name.width())
         self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideMiddle, w))
         self.name.setToolTip(text)
-        self.services.actions.refresh()
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)

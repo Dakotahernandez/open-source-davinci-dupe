@@ -433,7 +433,7 @@ class Readout(NumberField):
             q.setFont(f)
             q.setPen(color("text" if self.isEnabled() else "text_faint"))
             text = self.text()
-            if q.fontMetrics().horizontalAdvance(text) > r.width() - 2:
+            if self.width() < 32:
                 text = text.replace("0.", ".", 1)
             q.drawText(r.adjusted(0, -1, 0, -1), Qt.AlignCenter, text)
 

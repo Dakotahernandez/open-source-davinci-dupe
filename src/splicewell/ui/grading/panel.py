@@ -26,9 +26,9 @@ from ...model.types import Grade
 from ..icons import icon
 from ..theme import color
 from . import glyphs  # noqa: F401  (adds the icons)
+from .bits import tool_button
 from .fields import FieldGrid
 from .picker import before_primaries, neutral_balance, picker_for
-from .secondary import tool_button
 from .target import GradeTarget, target_for
 from .wheels import PRIMARY, RANGES, WheelRow
 
@@ -195,7 +195,8 @@ class GradingPanel(QWidget):
         )
         acts = {}
         for cid, label, fn, key, _glyph, on in items:
-            acts[cid] = add(cid, label, fn, key, "Grade", "whole grade", enabled=on, checkable=cid == "grade.bypass")
+            acts[cid] = add(cid, label, fn, key, "Grade", "whole grade", enabled=on,
+                             checked=(lambda: t.active and not t.grade.enabled) if cid == "grade.bypass" else None)
         self.buttons: dict[str, QToolButton] = {}
 
         def button(cid: str, glyph: str, tip: str) -> None:
@@ -258,6 +259,8 @@ class GradingPanel(QWidget):
         ok = t.editable
         self.wheels.setEnabled(ok)
         self.stack.setEnabled(ok)
+        self.balance.setEnabled(ok)
+        self.compare.setEnabled(t.active)
         view = "ranges" if self.view == "ranges" else "wheels"
         if view in self.rows:
             self.rows[view].refresh()
@@ -269,8 +272,6 @@ class GradingPanel(QWidget):
         needs = {tid: fx for tid, _n, _g, fx, _m in _tools()}
         for tid, (_name, _make, b) in self.tools.items():
             b.set_used(needs[tid] in used)
-        self.services.actions.refresh()
-        self.services.actions["grade.bypass"].setChecked(t.active and not t.grade.enabled)
         self.buttons["grade.bypass"].setChecked(t.active and not t.grade.enabled)
 
     def showEvent(self, e) -> None:
@@ -294,7 +295,7 @@ class _ToolTab(QToolButton):
 
     def __init__(self, glyph: str, name: str):
         super().__init__(checkable=True)
-        self.setIcon(icon(glyph))
+        self.setIcon(icon(glyph, 18))
         self.setIconSize(QSize(18, 18))
         self.setToolTip(name)
         self.setAccessibleName(name)

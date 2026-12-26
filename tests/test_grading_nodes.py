@@ -156,3 +156,12 @@ def test_empty_timeline_and_missing_file(qtbot):
     w.grab()
     assert len(w.target.grade.nodes) == 2
     sv.close()
+
+
+def test_step_between_clips(panel):
+    s = panel.session
+    panel.steps[1].click()
+    assert s.playhead == 48 and panel.target.clip.id == "c1" and panel.neighbour(1) is None
+    s.set_selection({"c1"})
+    panel.step_clip(-1)
+    assert s.playhead == 0 and s.selection == {"c0"}

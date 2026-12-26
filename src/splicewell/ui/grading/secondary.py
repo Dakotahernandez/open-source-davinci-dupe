@@ -6,13 +6,12 @@ import colorsys
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
     QLabel,
-    QListWidget,
     QListWidgetItem,
     QMenu,
     QPushButton,
@@ -25,6 +24,7 @@ from PySide6.QtWidgets import (
 from ..icons import icon
 from ..theme import color
 from ..widgets import KeyNav
+from .bits import KeyList, tool_button
 from .fields import FieldGrid
 from .matteview import MODES, view_for
 from .target import GradeTarget
@@ -32,17 +32,6 @@ from .target import GradeTarget
 QUALIFIER, SHAPE = "matte.qualifier", "matte.shape"
 SPANS = {"sat": ("sat_low", "sat_high", "sat_low_soft", "sat_high_soft"), "lum": ("lum_low", "lum_high", "lum_low_soft", "lum_high_soft")}
 HUE = ("hue_center", "hue_width", "hue_soft")
-
-
-def tool_button(glyph: str, tip: str, fn=None, checkable: bool = False) -> QToolButton:
-    b = QToolButton(checkable=checkable)
-    b.setIcon(icon(glyph))
-    b.setIconSize(QSize(18, 18))
-    b.setToolTip(tip)
-    b.setAccessibleName(tip.split("\n")[0])
-    if fn:
-        b.clicked.connect(lambda _=False: fn())
-    return b
 
 
 # ---- what a picked colour does to the range
@@ -509,7 +498,8 @@ class Shapes(QWidget):
         top.addSpacing(6)
         top.addWidget(self.matte)
         top.addStretch(1)
-        self.list = QListWidget()
+        self.list = KeyList()
+        self.list.keys = {Qt.Key_Delete: self.remove, Qt.Key_Backspace: self.remove}
         self.list.setMinimumWidth(110)
         self.list.setAccessibleName("Shapes on this node")
         self.list.setStyleSheet(f"QListWidget {{ background: {color('field').name()}; border-radius: 4px; }}")
@@ -556,7 +546,7 @@ class Shapes(QWidget):
         for w in (pair, self.size, self.rest, last, tail):
             fields.addWidget(w) if isinstance(w, QWidget) else fields.addLayout(w)
         fields.addStretch(1)
-        self.empty = QLabel("Add a shape to grade only part of the picture. Drag it in the viewer to place it."
+        self.empty = QLabel("Add a shape to grade only part of the picture.\nDrag it in the viewer to place it."
                             if getattr(target.services, "overlays", None) else "Add a shape to grade only part of the picture.")
         self.empty.setWordWrap(True)
         self.empty.setAlignment(Qt.AlignCenter)
