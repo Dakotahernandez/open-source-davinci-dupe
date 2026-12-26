@@ -2,4 +2,5 @@
 
 BUILTIN: tuple[str, ...] = (
     "splicewell.effects.basic",
+    "splicewell.effects.blur",
 )

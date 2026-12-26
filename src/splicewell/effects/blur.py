@@ -7,8 +7,6 @@ import math
 import numpy as np
 
 from ._lib import (
-    EDGES,
-    WGSL,
     box_kernel,
     centre_param,
     choice,
@@ -18,7 +16,6 @@ from ._lib import (
     flag,
     gauss,
     gauss_gpu,
-    luma,
     pixels,
     premul,
     px,
@@ -187,26 +184,14 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {{
     return GpuEffect((shader(fn + first), shader(fn + second)), uniforms=uniforms, uniform_names=names)
 
 
-def _dir_vec(p, ctx):
+def _dir_uniforms(p, ctx):
     a, n = math.radians(p["angle"]), px(ctx, p["length"])
-    off = 0.0 if p["centered"] else 0.5
-    return {"dx": math.cos(a) * n, "dy": math.sin(a) * n, "off": off}
+    dx, dy = math.cos(a) * n, math.sin(a) * n
+    k = 0.0 if p["centered"] else 0.25  # the two passes share one path, so each takes half of a one-sided shift
+    return {"dx": dx, "dy": dy, "ox": -k * dx, "oy": -k * dy}
 
 
 def _directional(img, p, ctx):
-    v = _dir_vec(p, ctx)
-    x, y = pixels(*img.shape[:2])
-    x, y = x - v["off"] * v["dx"], y - v["off"] * v["dy"]
-    return _path(img, lambda t: (x + t * v["dx"], y + t * v["dy"]), p["edge"], p["keep_alpha"])
-
-
-def _dir_uniforms(p, ctx):
-    v = _dir_vec(p, ctx)
-    # The two passes share one path, so half of a one-sided shift belongs to each.
-    return {"dx": v["dx"], "dy": v["dy"], "ox": -v["off"] * v["dx"] / 2, "oy": -v["off"] * v["dy"] / 2}
-
-
-def _directional2(img, p, ctx):
     u = _dir_uniforms(p, ctx)
     x, y = pixels(*img.shape[:2])
     return _path(img, lambda t: (x + u["ox"] + t * u["dx"], y + u["oy"] + t * u["dy"]), p["edge"], p["keep_alpha"])
@@ -216,7 +201,7 @@ register(EffectDef(
     "blur.directional", "Motion blur", "blur",
     (fl("length", "Length", 60, 0, 1000, 1, "px"), fl("angle", "Angle", 0, -180, 180, 0.5, "deg"),
      flag("centered", "Blur both ways", True, tip="Off smears one way only, like a trail"), edge_param(), _KEEP),
-    cpu=_directional2,
+    cpu=_directional,
     gpu=_path_gpu("return q + vec2f(p.ox, p.oy) + t * vec2f(p.dx, p.dy);", _dir_uniforms, ("ox", "oy", "dx", "dy")),
     description="A smear along one direction, as if the camera moved",
     identity=lambda p: p["length"] <= 0,
@@ -294,15 +279,25 @@ def _spiral(n: int, blades: int, turn: float) -> np.ndarray:
 
 
 def _to_light(img, gain, threshold):
-    rgb = img[..., :3]
-    boost = 1 + gain * smoothstep(threshold, threshold + 0.25, luma(rgb))[..., None]
-    lin = np.sign(rgb) * np.abs(rgb) ** 2.2 * boost
+    """Linear light, stretched above the threshold so that bright spots outweigh what is around them.
+
+    _from_light undoes the stretch, so an evenly bright area keeps its brightness.
+    """
+    rgb, t = img[..., :3], threshold**2.2
+    lin = np.sign(rgb) * np.abs(rgb) ** 2.2
+    m = lin.max(-1, keepdims=True)
+    lin = lin * (1 + 6 * gain * np.maximum(m - t, 0) ** 2 / np.maximum(m, 1e-6))
     return with_alpha(lin * img[..., 3:4], img[..., 3])
 
 
-def _from_light(pm):
-    out = unpremul(pm)
-    out[..., :3] = np.sign(out[..., :3]) * np.abs(out[..., :3]) ** (1 / 2.2)
+def _from_light(pm, gain, threshold):
+    out, t = unpremul(pm), threshold**2.2
+    rgb, g = out[..., :3], 6 * gain
+    if g > 0:
+        m = rgb.max(-1, keepdims=True)
+        over = np.maximum(m - t, 0)
+        rgb = np.where(over > 0, rgb * (t + 2 * over / (1 + np.sqrt(1 + 4 * g * over))) / np.maximum(m, 1e-6), rgb)
+    out[..., :3] = np.sign(rgb) * np.abs(rgb) ** (1 / 2.2)
     return out
 
 
@@ -319,25 +314,29 @@ def _bokeh(img, radius, p, ctx):
                              y + (radius * size * dy).astype(np.float32) if np.ndim(radius) else y + radius * size * dy, p["edge"]) * np.float32(k)
             total += k
         pm = out / total
-    return _from_light(pm)
+    return _from_light(pm, p["highlights"], p["threshold"])
 
 
 _LIGHT = """
 fn to_light(c: vec4f) -> vec4f {
-  let g = 1.0 + p.highlights * fx_smooth(p.threshold, p.threshold + 0.25, dot(c.rgb, FX_LUMA));
-  return vec4f(sign(c.rgb) * pow(abs(c.rgb), vec3f(2.2)) * g * c.a, c.a);
+  let v = sign(c.rgb) * pow(abs(c.rgb), vec3f(2.2)); let m = max(max(v.r, v.g), v.b);
+  let o = max(m - pow(p.threshold, 2.2), 0.0);
+  return vec4f(v * (1.0 + 6.0 * p.highlights * o * o / max(m, 1e-6)) * c.a, c.a);
 }
-fn from_light(b: vec4f) -> vec4f { let c = fx_un(b); return vec4f(sign(c.rgb) * pow(abs(c.rgb), vec3f(1.0 / 2.2)), c.a); }
+fn from_light(b: vec4f) -> vec4f {
+  let c = fx_un(b); let t = pow(p.threshold, 2.2); let m = max(max(c.r, c.g), c.b); let o = max(m - t, 0.0);
+  let v = select(c.rgb, c.rgb * (t + 2.0 * o / (1.0 + sqrt(1.0 + 24.0 * p.highlights * o))) / max(m, 1e-6), o > 0.0);
+  return vec4f(sign(v) * pow(abs(v), vec3f(1.0 / 2.2)), c.a);
+}
 """
 
 
 def _bokeh_gpu(radius: str, uniforms, names, half) -> GpuEffect:
     """``radius`` is WGSL for the radius at q (pixels of the drawn picture). ``half`` says when to work at half size."""
 
-    def comb(tab, n, size, last):
+    def comb(tab, n, size):
         return f"""
 {radius}
-{_UP2 if last else ""}
 fn effect(uv: vec2f, px: vec2i) -> vec4f {{
   let q = uv * vec2f(p.fw, p.fh); let r = radius_at(q) * {size}; let k = vec2f(p.fw, p.fh) / vec2f(p.sw, p.sh);
   var s = vec4f(0.0); var t = 0.0;
@@ -365,7 +364,7 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
   let t = clamp(r * 0.5 - 0.5, 0.0, 1.0);  // sharp parts come from the full-size picture
   return fx_un(mix(fx_pm(load0(px)), fx_pm(c), t));
 }"""
-        return first, shader(comb("small", _L1, 0.12, False), k), shader(comb("big", _L2, 0.94, False), k), shader(end)
+        return first, shader(comb("small", _L1, 0.12), k), shader(comb("big", _L2, 0.94), k), shader(end)
 
     def uni(p, ctx):
         k = 0.5 if half(p, ctx) else 1.0
@@ -379,9 +378,8 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
     return GpuEffect(passes, tables=tables, table_names=("small", "big"), uniforms=uni, uniform_names=(*names, "fw", "fh", "sw", "sh"))
 
 
-_UP2 = ""
 _SHAPE = choice("shape", "Iris shape", "circle", (("circle", "Circle"), ("pentagon", "Pentagon"), ("hexagon", "Hexagon"), ("octagon", "Octagon")), "Iris")
-_HILITE = (fl("highlights", "Highlight boost", 1, 0, 10, 0.05, "", "Highlights", "Makes bright spots bloom into visible discs"),
+_HILITE = (fl("highlights", "Highlight boost", 2, 0, 10, 0.05, "", "Highlights", "Makes bright spots bloom into visible discs"),
            fl("threshold", "Highlight level", 0.75, 0, 1, 0.01, "", "Highlights", "How bright a spot must be to get the boost"))
 
 register(EffectDef(
@@ -390,7 +388,7 @@ register(EffectDef(
      fl("rotation", "Iris rotation", 0, -180, 180, 1, "deg", "Iris"), *_HILITE, edge_param()),
     cpu=lambda img, p, ctx: _bokeh(img, px(ctx, p["radius"]), p, ctx),
     gpu=_bokeh_gpu("fn radius_at(q: vec2f) -> f32 { return p.radius * ctx.scale; }", lambda p, ctx: {}, (),
-                   lambda p, ctx: px(ctx, p["radius"]) > 12),
+                   lambda p, ctx: px(ctx, p["radius"]) > 20),
     description="An out-of-focus lens, where bright spots turn into discs",
     identity=lambda p: p["radius"] <= 0,
     tags=("bokeh", "defocus", "iris"),
@@ -424,5 +422,3 @@ fn radius_at(q: vec2f) -> f32 {
     identity=lambda p: p["radius"] <= 0,
     tags=("miniature", "focus", "bokeh"),
 ))
-
-__all__ = ["EDGES", "WGSL"]
