@@ -702,8 +702,7 @@ class TimelineCanvas(QWidget):
             if mods & (Mod.ShiftModifier | Mod.AltModifier) or hi - lo < 1:
                 dx, dy = dx or dy, 0
             if dy:
-                v.set_y(v.y - dy)
-                v.changed.emit()
+                v.scroll_y(v.y - dy)
             if dx:
                 v.set_x(v.x - dx)
         if self.gesture is None:

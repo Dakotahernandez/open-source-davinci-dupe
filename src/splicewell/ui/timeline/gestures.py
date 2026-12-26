@@ -178,9 +178,8 @@ class Pan(Gesture):
         self.x, self.vy = self.view.x, self.view.y
 
     def drag(self) -> None:
-        self.view.set_y(self.vy - (self.pos.y() - self.press.y()))
+        self.view.scroll_y(self.vy - (self.pos.y() - self.press.y()))
         self.view.set_x(self.x - (self.pos.x() - self.press.x()))
-        self.view.changed.emit()
 
     def commit(self) -> bool:
         return False

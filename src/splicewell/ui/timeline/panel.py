@@ -174,8 +174,7 @@ class TimelinePanel(QWidget):
         self.vbar.setEnabled(hi - lo >= 1)
 
     def _vscroll(self, y: int) -> None:
-        self.view.set_y(y)
-        self.view.changed.emit()
+        self.view.scroll_y(y)
 
     # ---- following the project
     def _switched(self, timeline_id: str) -> None:

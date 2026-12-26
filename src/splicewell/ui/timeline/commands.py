@@ -228,6 +228,7 @@ class Commands(QObject):
 
     def fit(self) -> None:
         if self.session.timeline:
+            self.view.frame_rows()
             self.view.show_range(0, max(self.session.timeline.duration, self.ctrl.second * 10))
 
     def zoom_selection(self) -> None:

@@ -351,8 +351,7 @@ class TrackHeaders(QWidget):
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.canvas.scale_heights(1 if e.angleDelta().y() > 0 else -1)
         else:
-            self.view.set_y(self.view.y - (e.pixelDelta().y() or e.angleDelta().y() * 0.75))
-            self.view.changed.emit()
+            self.view.scroll_y(self.view.y - (e.pixelDelta().y() or e.angleDelta().y() * 0.75))
         e.accept()
 
     # ---- renaming in place

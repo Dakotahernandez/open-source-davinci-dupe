@@ -85,6 +85,7 @@ class View(QObject):
         self.height = 300
         self.rows: list[Row] = []
         self.duration = 0
+        self.placed = False  # True once the person scrolled up or down
 
     # ---- horizontal
     def fx(self, frame: float) -> float:
@@ -173,6 +174,19 @@ class View(QObject):
         share = -self.y / self.height if self.height > 1 else 0.5
         self.width, self.height = max(1, w), max(1, h)
         self.set_y(-share * self.height)
+        if not self.placed:
+            self.frame_rows()
+        self.changed.emit()
+
+    def frame_rows(self) -> None:
+        """Show every track when they fit, before the empty space above and below them."""
+        room = self.height - (self.bottom() - self.top())
+        if self.rows and room >= 0:
+            self.set_y(self.top() - room / 2)
+
+    def scroll_y(self, y: float) -> None:
+        self.placed = True
+        self.set_y(y)
         self.changed.emit()
 
     def ry(self, row: Row) -> float:
