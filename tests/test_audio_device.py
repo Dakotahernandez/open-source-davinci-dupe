@@ -3,6 +3,7 @@ import time
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from splicewell.audio.device import AudioIn, AudioOut, _varispeed
 
@@ -130,3 +131,58 @@ def test_recording_from_a_fake_microphone():
     m.start()
     assert abs(m.level - 0.3) < 1e-6 and m.running
     assert m.stop().shape == (400, 1) and not m.running
+
+
+def test_a_device_that_comes_back_plays_on_from_the_same_place(monkeypatch):
+    monkeypatch.setattr("splicewell.audio.device.STALL", 0.3)
+    monkeypatch.setattr("splicewell.audio.device.RETRY", 0.15)
+    state = SimpleNamespace(there=True)
+
+    def make(**kw):
+        if not state.there:
+            raise RuntimeError("no such device")
+        return FakeStream(alive=lambda: state.there, **kw)
+
+    def wait(what, limit=3.0):
+        t0 = time.perf_counter()
+        while not what() and time.perf_counter() - t0 < limit:
+            time.sleep(0.005)
+        assert what()
+
+    out = AudioOut(stream_factory=make)
+    out.start(ramp, 0)
+    wait(lambda: out.position() > 4800)
+    state.there = False
+    wait(lambda: out.silent)
+    before = out.position()
+    wait(lambda: out.position() > before + 2400)  # the picture goes on without sound
+    state.there = True
+    wait(lambda: not out.silent)
+    at = out.position()
+    wait(lambda: out.position() > at + 4800)
+    out.stop()
+    heard = np.concatenate(FakeStream.made[-1].heard)[:, 0]
+    real = heard[np.argmax(heard > 0) :]
+    assert round(float(real[0]) * 1000) == pytest.approx(at % 1000, abs=2)
+
+
+def test_the_default_device_stands_in_for_a_missing_one(monkeypatch):
+    from splicewell.audio import device
+
+    asked = []
+
+    class Sd:
+        @staticmethod
+        def OutputStream(**kw):
+            asked.append(kw["device"])
+            return FakeStream(**kw)
+
+    monkeypatch.setattr(device, "_sd", lambda: Sd)
+    monkeypatch.setattr(device, "output_devices", lambda rescan=False: [device.DeviceInfo("Speakers", "Test", 2, 48000, True)])
+    out = AudioOut(device="Headphones")
+    out.start(ramp, 0)
+    t0 = time.perf_counter()
+    while not asked and time.perf_counter() - t0 < 3:
+        time.sleep(0.005)
+    out.stop()
+    assert asked == [None]

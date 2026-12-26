@@ -24,6 +24,21 @@ LATENCY = 0.1  # seconds the device holds. With 0.04, busy drawing threads kept 
 STALL = 1.0  # seconds without a callback before the device is taken as gone
 
 
+RETRY = 3.0  # seconds between looks for a device that went away while playing
+
+_library = threading.RLock()  # PortAudio must not start over while a stream is being opened or is running
+_streams: set[int] = set()
+
+
+def _opened(stream):
+    _streams.add(id(stream))
+    return stream
+
+
+def _closed(stream) -> None:
+    _streams.discard(id(stream))
+
+
 def _sd():
     """The sounddevice module, or None when PortAudio is missing or cannot start (no sound server on Linux)."""
     try:
@@ -48,16 +63,17 @@ def _devices(kind: str, rescan: bool) -> list[DeviceInfo]:
     if sd is None:
         return []
     try:
-        if rescan:  # PortAudio lists devices once, so a new headset needs a restart of the library
-            sd._terminate()
-            sd._initialize()
-        hosts = sd.query_hostapis()
-        default = sd.default.device[0 if kind == "input" else 1]
-        return [
-            DeviceInfo(d["name"], hosts[d["hostapi"]]["name"], d[f"max_{kind}_channels"], int(d["default_samplerate"]), i == default)
-            for i, d in enumerate(sd.query_devices())
-            if d[f"max_{kind}_channels"] > 0
-        ]
+        with _library:
+            if rescan and not _streams:  # PortAudio lists devices once, so a new headset needs a restart of the library
+                sd._terminate()
+                sd._initialize()
+            hosts = sd.query_hostapis()
+            default = sd.default.device[0 if kind == "input" else 1]
+            return [
+                DeviceInfo(d["name"], hosts[d["hostapi"]]["name"], d[f"max_{kind}_channels"], int(d["default_samplerate"]), i == default)
+                for i, d in enumerate(sd.query_devices())
+                if d[f"max_{kind}_channels"] > 0
+            ]
     except Exception as e:
         log.warning("could not list sound devices: %s", e)
         return []
@@ -124,7 +140,7 @@ class AudioOut:
 
     def __init__(self, rate: int = 48000, device: str | None = None, stream_factory=None, buffer_seconds: float = 0.12):
         self.rate = rate
-        self.device = device  # name, None for the system's default
+        self.device = device  # name, None for the system's default, which also stands in when the named one is gone
         self.buffer_seconds = buffer_seconds
         self.volume = 1.0  # monitoring level, never part of the mix
         self.underruns = 0
@@ -149,10 +165,8 @@ class AudioOut:
     # ---- state
     @property
     def available(self) -> bool:
-        """True when there is a device to play on."""
-        if self._factory is not None:
-            return True
-        return any(self.device is None or d.name == self.device for d in output_devices())
+        """True when there is a device to play on. The default one stands in when the chosen one is gone."""
+        return self._factory is not None or bool(output_devices())
 
     @property
     def running(self) -> bool:
@@ -211,19 +225,31 @@ class AudioOut:
     # ---- worker side
     def _open(self):
         sd = _sd()
-        if self._factory is None and (sd is None or not self.available):
-            return None
-        rates = [self.rate]
+        rates, device = [self.rate], self.device
         if self._factory is None:
-            info = next((d for d in output_devices() if (d.name == self.device if self.device else d.default)), None)
+            found = output_devices() if sd is not None else []
+            if not found or not any(device in (None, d.name) for d in found):
+                found = output_devices(rescan=True)  # it may have come back since the list was made
+            if sd is None or not found:
+                return None
+            if not any(d.name == device for d in found):
+                device = None
+            info = next((d for d in found if (d.name == device if device else d.default)), None)
             if info and info.sample_rate != self.rate:
                 rates.append(info.sample_rate)
         for rate in rates:
             try:
                 make = self._factory or sd.OutputStream
-                s = make(samplerate=rate, device=self.device, channels=2, dtype="float32", latency=LATENCY, callback=self._callback)
-                self._out_rate = rate
-                s.start()
+                with _library:
+                    s = _opened(make(samplerate=rate, device=device, channels=2, dtype="float32", latency=LATENCY, callback=self._callback))
+                    self._best *= rate / self._out_rate
+                    self._out_rate = rate
+                    try:
+                        s.start()
+                    except Exception:
+                        _closed(s)
+                        s.close()
+                        raise
                 self._last_cb = time.perf_counter()
                 return s
             except Exception as e:
@@ -238,6 +264,8 @@ class AudioOut:
                 s.close()
             except Exception as e:
                 log.info("closing the sound device: %s", e)
+            finally:
+                _closed(s)
 
     def _callback(self, out: np.ndarray, frames: int, info, status) -> None:
         now = time.perf_counter()
@@ -282,7 +310,7 @@ class AudioOut:
         self._stream = self._open()
         if self._stream is None:
             self._go_silent()
-        made = 0
+        made, lost, tried = 0, False, 0.0
         target = int(self.buffer_seconds * self._out_rate)
         # Going backwards re-primes the mixer for each piece, so make fewer and longer ones.
         piece = CHUNK if self._speed > 0 else CHUNK * 8
@@ -292,7 +320,10 @@ class AudioOut:
             if self._silent_from is not None:
                 # Keep rendering on the clock, so that meters and the caches stay alive.
                 ahead = made - (time.perf_counter() - self._silent_from[0]) * self._out_rate - self._silent_from[1]
-                if ahead < target:
+                if lost and time.perf_counter() - tried > RETRY:
+                    made = self._reopen(made)
+                    tried = time.perf_counter()
+                elif ahead < target:
                     if ahead < -self._out_rate:  # fell far behind: skip, there is nothing to hear
                         made += int(-ahead)
                     self._render(fn, made, piece)
@@ -311,9 +342,25 @@ class AudioOut:
                 log.warning("the sound device stopped, trying to open one again")
                 self._close()
                 output_devices(rescan=self._factory is None)
-                self._stream = self._open()
-                if self._stream is None:
-                    self._go_silent()
+                made = self._reopen(made)
+                lost, tried = True, time.perf_counter()
+
+    def _reopen(self, made: int) -> int:
+        """Try the device again, going on from the sample that was heard last. Without one, the clock runs on. Gives the next sample to make."""
+        self.position()  # brings _best up to now
+        self._primed.clear()
+        self._mark = None
+        self._stream = self._open()
+        if self._stream is None:
+            if self._silent_from is None:
+                self._go_silent()
+            self._primed.set()
+            return made
+        self._silent_from = None
+        ring = _Ring(self._ring.size)
+        ring.read = ring.written = at = int(self._best)
+        self._ring = ring
+        return at
 
     def _go_silent(self) -> None:
         self._silent_from = (time.perf_counter(), self._best)
@@ -350,11 +397,17 @@ class AudioIn:
             raise RuntimeError("No microphone was found. Connect one and try again.")
         try:
             self.latency = 0.0
-            s = (self._factory or sd.InputStream)(samplerate=self.rate, device=self.device, channels=self.channels, dtype="float32",
-                                                  callback=self._callback)
+            with _library:
+                s = _opened((self._factory or sd.InputStream)(samplerate=self.rate, device=self.device, channels=self.channels, dtype="float32",
+                                                              callback=self._callback))
             lat = getattr(s, "latency", 0.0) or 0.0
             self.latency = float(lat[0] if isinstance(lat, (tuple, list)) else lat)
-            s.start()
+            try:
+                s.start()
+            except Exception:
+                _closed(s)
+                s.close()
+                raise
         except Exception as e:
             raise RuntimeError(f"The microphone could not be opened: {e}") from e
         self._stream = s
@@ -375,7 +428,12 @@ class AudioIn:
     def stop(self) -> np.ndarray:
         s, self._stream = self._stream, None
         if s is not None:
-            s.stop()
-            s.close()
+            try:
+                s.stop()
+                s.close()
+            except Exception as e:  # unplugged: what was recorded until then still counts
+                log.info("closing the microphone: %s", e)
+            finally:
+                _closed(s)
         self.level = 0.0
         return self.take()
