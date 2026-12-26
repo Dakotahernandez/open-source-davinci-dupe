@@ -247,7 +247,7 @@ class _Run:
             ctx.color_primaries = ctx.color_trc = 1
             ctx.colorspace = 5 if c.matrix == "bt601" else 1
             ctx.color_range = 2 if s.full_range or c.full_range else 1
-            if j.key[1] == "420" and not c.full_range:
+            if j.key[1] == "420" and not c.full_range and hasattr(ctx, "chroma_sample_location"):  # PyAV 19 and newer
                 ctx.chroma_sample_location = 1  # left
         if s.video_bitrate and not c.fixed_rate:
             ctx.bit_rate = s.video_bitrate

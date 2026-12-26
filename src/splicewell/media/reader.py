@@ -36,7 +36,8 @@ def alpha_decoder(stream):
     if name in ("vp8", "vp9", "libvpx", "libvpx-vp9") and stream.metadata.get("alpha_mode", stream.metadata.get("ALPHA_MODE")) == "1":
         ctx = av.CodecContext.create("libvpx-vp9" if "9" in name else "libvpx", "r")
         ctx.extradata = stream.codec_context.extradata
-        ctx.pkt_timebase = stream.time_base
+        if hasattr(ctx, "pkt_timebase"):  # PyAV 19 and newer
+            ctx.pkt_timebase = stream.time_base
         return ctx
     return None
 

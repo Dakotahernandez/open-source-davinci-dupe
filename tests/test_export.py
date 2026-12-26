@@ -345,6 +345,8 @@ def test_clear_errors(clips, tmp_path):
 
 
 def test_a_broken_hardware_encoder_falls_back(clips, tmp_path, monkeypatch):
+    if not enc.present("h264_nvenc"):
+        pytest.skip("this system's PyAV has no NVIDIA encoder to fail")
     p, tid = project_with([clips["a"]], frames=6, width=320, height=180)
     notes = []
     real = enc.works
