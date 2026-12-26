@@ -715,3 +715,26 @@ def test_modes_and_default_transition_are_remembered(qtbot, tmp_path, monkeypatc
     d.s.set_playhead(50)
     d.do("clip.transition")
     assert d.tl.video_tracks()[0].transitions[0].duration == 12
+
+
+def test_files_dropped_from_the_desktop_are_imported_and_placed(qtbot, clips):
+    """The whole way through the real window, importer and probe."""
+    from splicewell.ui.main_window import MainWindow
+
+    s = EditorSession(new_project())
+    w = MainWindow(s)
+    qtbot.addWidget(w)
+    w.show()
+    w.show_page("edit")
+    p = w.panel("timeline")
+    p.ctrl.match_first = None
+    d = Driver.__new__(Driver)
+    d.c, d.v, d.s = p.canvas, p.view, s
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(clips[k])) for k in "ab"])
+    _drop(d, mime, d.at(0) + QPointF(3, 0))
+    qtbot.waitUntil(lambda: s.timeline.duration > 0, timeout=8000)
+    assert d.spans() == [(0, 48), (48, 96)] == d.spans("audio")
+    assert [m.name for m in s.project.media] == ["a.mp4", "b.mp4"]
+    s.mark_saved("")
+    w.close()
