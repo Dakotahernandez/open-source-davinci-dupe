@@ -329,6 +329,7 @@ class AudioIn:
         self._parts: list[np.ndarray] = []
         self.level = 0.0
         self.latency = 0.0
+        self.first_at: float | None = None  # perf_counter time at which the first sample was spoken
 
     @property
     def available(self) -> bool:
@@ -342,21 +343,24 @@ class AudioIn:
 
     def start(self) -> None:
         """Raises RuntimeError with a readable reason when no microphone can be opened."""
-        self._parts, self.level = [], 0.0
+        self._parts, self.level, self.first_at = [], 0.0, None
         sd = _sd()
         if self._factory is None and (sd is None or not self.available):
             raise RuntimeError("No microphone was found. Connect one and try again.")
         try:
+            self.latency = 0.0
             s = (self._factory or sd.InputStream)(samplerate=self.rate, device=self.device, channels=self.channels, dtype="float32",
                                                   callback=self._callback)
+            lat = getattr(s, "latency", 0.0) or 0.0
+            self.latency = float(lat[0] if isinstance(lat, (tuple, list)) else lat)
             s.start()
         except Exception as e:
             raise RuntimeError(f"The microphone could not be opened: {e}") from e
         self._stream = s
-        lat = getattr(s, "latency", 0.0) or 0.0
-        self.latency = float(lat[0] if isinstance(lat, (tuple, list)) else lat)
 
     def _callback(self, data: np.ndarray, frames: int, info, status) -> None:
+        if self.first_at is None:
+            self.first_at = time.perf_counter() - len(data) / self.rate - self.latency
         self._parts.append(np.array(data, np.float32))
         self.level = float(np.abs(data).max(initial=0.0))
 

@@ -49,12 +49,16 @@ class Services:
             from .viewer.overlays import OverlayManager
 
             self.proxies.bind(session)
-            out = AudioOut()
+            out = AudioOut(device=self.settings["audio.device"] or None)
+            self.settings.on_change(lambda k, v: out.set_device(v or None) if k == "audio.device" else None)
             self.player = PlaybackController(session, self, device=out)
             self.mixer.pending = lambda: out.pending  # the meters wait for the sound to be heard
             self.overlays = OverlayManager()
             handles.install(session, self.overlays)
             commands.install(session, self)
+            from .mixer.commands import install as sound_commands
+
+            sound_commands(session, self)
 
     def transport(self):
         """The player that playback commands act on: the source viewer's while it has the keyboard."""

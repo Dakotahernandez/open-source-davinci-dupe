@@ -92,6 +92,19 @@ def add_clip_gain(tl: Timeline, gains: dict[str, float]) -> Timeline:
     return tl
 
 
+def match_loudness(tl: Timeline, by: float, true_peak: float, ceiling: float = -1.0) -> Timeline:
+    """Make the whole mix ``by`` dB louder. Peaks that would pass ``ceiling`` go through a master limiter."""
+    fx = tl.master_effects
+    i = next((i for i in reversed(range(len(fx))) if fx[i].type == "audio.limiter" and fx[i].enabled), -1)
+    if i < 0 and true_peak + by <= ceiling:
+        return replace(tl, master_gain_db=shift_gain(tl.master_gain_db, by))
+    if i < 0:
+        fx, i = (*fx, EffectInstance("audio.limiter", {"ceiling": ceiling})), len(fx)
+    lim = fx[i]
+    was = lim.params.get("gain", 0.0)
+    return replace(tl, master_effects=(*fx[:i], replace(lim, params={**lim.params, "gain": shift_gain(was, by)}), *fx[i + 1 :]))
+
+
 # ---------------------------------------------------------------- speech and silence
 
 

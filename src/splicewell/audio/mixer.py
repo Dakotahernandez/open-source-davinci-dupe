@@ -652,6 +652,14 @@ class Mixer:
         with self._lock:
             self._streams.clear()
 
+    def processor(self, timeline_id: str, owner: str, effect_id: str):
+        """The running effect of a track, clip or "master", for its display. None when it is not running."""
+        st = self._streams.get(timeline_id)
+        chain = st.chains.get(owner) if st is not None else None
+        if chain is None:
+            return None
+        return next((p for (i, _t), p in zip(chain.sig, chain.procs, strict=False) if i == effect_id), None)
+
     # ---- meters
     def _metered(self, start: int, values: dict, block: np.ndarray) -> None:
         self._made += len(block)

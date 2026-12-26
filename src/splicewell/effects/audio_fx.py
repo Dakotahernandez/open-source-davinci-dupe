@@ -103,8 +103,13 @@ class Equaliser(Processor):
         self._all = Filter(self.channels)
         self._sig = ()
         self._params, self._sos = None, None
+        self.tap: np.ndarray | None = None  # the last block given out, for the display
 
     def process(self, x, p):
+        self.tap = y = self._work(x, p)
+        return y
+
+    def _work(self, x, p):
         if p is self._params:  # nothing was touched since the block before
             if self._sos is not None:
                 x = self._all(x, self._sos)
