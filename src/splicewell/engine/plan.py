@@ -154,7 +154,7 @@ def grade_plan(grade: Grade, frame: float) -> tuple[NodePlan, ...]:
             n.invert_matte, inputs, n.mix, n.opacity if n.enabled else 0.0, base,
         ))
         wires[n.id] = inputs
-    return tuple(nodes) if any(n.effects or n.mix != "serial" for n in nodes) else ()
+    return tuple(nodes) if any(n.effects or n.matte or n.mix != "serial" for n in nodes) else ()
 
 
 def _inputs(n: GradeNode, before: list[NodePlan]) -> tuple[str, ...]:

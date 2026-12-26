@@ -66,6 +66,7 @@ class Player(QObject):
         self._view: tuple[int, int] | None = None
         self._proxies = False
         self._bypass, self._compare = "", False
+        self._plan_view = None
         self._project: Project | None = None
         self._tid = ""
         self._course: Course | None = None
@@ -120,7 +121,7 @@ class Player(QObject):
 
     def _sync_scene(self) -> None:
         ok = self._project is not None and self._project.timeline(self._tid) is not None
-        self.store.set_scene(Scene(self._project, self._tid, self._proxies, self._bypass, self._compare) if ok else None)
+        self.store.set_scene(Scene(self._project, self._tid, self._proxies, self._bypass, self._compare, self._plan_view) if ok else None)
 
     def refresh(self) -> None:
         """Draw everything again: a file came back or the renderer changed."""
@@ -168,6 +169,17 @@ class Player(QObject):
     def bypass(self, what: str) -> None:
         self._bypass = what
         self._look_changed()
+
+    @property
+    def plan_view(self):
+        """A function FramePlan -> FramePlan for the screen only: the grade page shows mattes with it. None is normal."""
+        return self._plan_view
+
+    @plan_view.setter
+    def plan_view(self, fn) -> None:
+        if fn != self._plan_view:
+            self._plan_view = fn
+            self._look_changed()
 
     @property
     def compare(self) -> bool:

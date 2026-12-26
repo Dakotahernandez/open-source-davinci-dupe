@@ -33,10 +33,12 @@ class Scene:
     proxies: bool = False
     bypass: str = ""  # "" | "grade" | "all": leave out grades, or grades and effects
     compare: bool = False  # also draw the ungraded picture, for the split wipe
+    view: Callable[[FramePlan], FramePlan] | None = None  # a change for the screen only, such as showing a matte
 
     def plan(self, frame: int) -> FramePlan:
         p = plan_frame(self.project, self.timeline_id, frame, self.proxies)
-        return without(p, self.bypass) if self.bypass else p
+        p = without(p, self.bypass) if self.bypass else p
+        return self.view(p) if self.view else p
 
 
 def without(plan: FramePlan, what: str) -> FramePlan:

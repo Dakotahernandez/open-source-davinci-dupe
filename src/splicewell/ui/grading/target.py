@@ -34,6 +34,10 @@ def _rank(type_id: str) -> int:
     return ORDER.index(type_id) if type_id in ORDER else len(ORDER)
 
 
+def part_of(type_id: str) -> str:
+    return "matte" if type_id.startswith("matte.") else "effects"
+
+
 def _same(a: Any, b: Any) -> bool:
     if isinstance(a, (tuple, list)) and isinstance(b, (tuple, list)):
         return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
@@ -49,6 +53,7 @@ class GradeTarget(QObject):
     changed = Signal()  # the grade, the node, the clip or a value at the playhead may differ: read again
     level_changed = Signal(str)
     base_changed = Signal()  # ``base`` holds a new picture
+    shape_changed = Signal(str)  # the shape picked in the list or on the picture
 
     def __init__(self, session, services):
         super().__init__(session)
@@ -60,6 +65,7 @@ class GradeTarget(QObject):
         self._base_key: Any = None
         self._watchers: list[QWidget] = []
         self._clipboard: Grade | None = None
+        self.shape_id = ""
         self._spare = GradeNode(id="first", inputs=("input",))  # stands in until the first change
         self._timer = QTimer(self, singleShot=True, interval=40)
         self._timer.timeout.connect(self._load_base)
@@ -130,6 +136,21 @@ class GradeTarget(QObject):
         g = self.shown
         return graph.node(g, self.session.node_id) or g.nodes[-1]
 
+    @property
+    def shapes(self) -> tuple[EffectInstance, ...]:
+        return tuple(e for e in self.node.matte if e.type == "matte.shape")
+
+    @property
+    def shape(self) -> EffectInstance | None:
+        """The picked shape on this node, else its first."""
+        s = self.shapes
+        return next((e for e in s if e.id == self.shape_id), s[0] if s else None)
+
+    def set_shape(self, iid: str) -> None:
+        if iid != self.shape_id:
+            self.shape_id = iid
+            self.shape_changed.emit(iid)
+
     def set_level(self, level: str) -> None:
         if level != self.level:
             self.level = level
@@ -179,91 +200,114 @@ class GradeTarget(QObject):
             self.session.set_node(made[0])
         return ok
 
-    # ---- one effect on the current node
-    def find(self, type_id: str, part: str = "effects", index: int = 0) -> EffectInstance | None:
-        found = [e for e in getattr(self.node, part) if e.type == type_id]
-        return found[index] if index < len(found) else None
+    # ---- one effect on the current node. Ids that start with "matte." are looked up among its mattes.
+    # ``iid`` names one instance when a node may hold several of a kind, as with shapes.
+    def find(self, type_id: str, iid: str = "") -> EffectInstance | None:
+        return next((e for e in getattr(self.node, part_of(type_id)) if e.type == type_id and iid in ("", e.id)), None)
 
     def definition(self, type_id: str, pid: str) -> ParamDef | None:
         d = registry.get(type_id)
         return d.param(pid) if d else None
 
-    def raw(self, type_id: str, pid: str) -> Any:
+    def raw(self, type_id: str, pid: str, iid: str = "") -> Any:
         """The stored param, which may be Animated, or its default."""
-        e = self.find(type_id)
+        e = self.find(type_id, iid)
         if e is not None and pid in e.params:
             return e.params[pid]
         d = self.definition(type_id, pid)
         return d.default if d else None
 
-    def value(self, type_id: str, pid: str) -> Any:
-        return evaluate(self.raw(type_id, pid), self.frame)
+    def value(self, type_id: str, pid: str, iid: str = "") -> Any:
+        return evaluate(self.raw(type_id, pid, iid), self.frame)
 
-    def set(self, type_id: str, values: dict[str, Any], label: str, merge: str | None = None) -> bool:
+    def set(self, type_id: str, values: dict[str, Any], label: str, merge: str | None = None, iid: str = "") -> bool:
         """Set plain values at the playhead. An animated param gets a key, others are replaced."""
         f = self.frame
-        return self._params(type_id, label, lambda pid, old: set_value(old, f, values[pid]) if pid in values else old, values, merge)
+        return self._params(type_id, label, lambda pid, old: set_value(old, f, values[pid]), values, merge, iid)
 
-    def _params(self, type_id, label, fn, pids: Iterable[str], merge=None) -> bool:
+    def _params(self, type_id, label, fn, pids: Iterable[str], merge=None, iid="") -> bool:
         d = registry.get(type_id)
         if d is None:
             return False
-        defaults = d.defaults()
+        defaults, part = d.defaults(), part_of(type_id)
+        pids = [p for p in pids if p in defaults]
 
         def go(n: GradeNode) -> GradeNode:
-            e = next((x for x in n.effects if x.type == type_id), None)
+            items = getattr(n, part)
+            e = next((x for x in items if x.type == type_id and iid in ("", x.id)), None)
+            if iid and e is None:
+                return n
             params = dict(e.params) if e else {}
             for pid in pids:
-                if pid not in defaults:
-                    continue
                 v = fn(pid, params.get(pid, defaults[pid]))
                 if not isinstance(v, Animated) and _same(v, defaults[pid]):
                     params.pop(pid, None)
                 else:
                     params[pid] = v
-            if e is not None and params == e.params:
+            if params == (e.params if e else {}):
                 return n
-            if not params:
-                return replace(n, effects=tuple(x for x in n.effects if x is not e)) if e else n
-            if e is not None:
-                return replace(n, effects=tuple(replace(e, params=params) if x is e else x for x in n.effects))
-            fx = [*n.effects, EffectInstance(type_id, params)]
-            return replace(n, effects=tuple(sorted(fx, key=lambda x: _rank(x.type))))
+            if not params and not iid:  # back at its defaults: it does nothing, so it goes
+                items = tuple(x for x in items if x is not e)
+            elif e is not None:
+                items = tuple(replace(e, params=params) if x is e else x for x in items)
+            else:
+                items = (*items, EffectInstance(type_id, params))
+                if part == "effects":
+                    items = tuple(sorted(items, key=lambda x: _rank(x.type)))
+            return replace(n, **{part: items})
 
         return self.edit_node(label, go, merge)
 
-    def reset(self, type_id: str, pids: Iterable[str] | None = None, label: str = "Reset") -> bool:
+    def reset(self, type_id: str, pids: Iterable[str] | None = None, label: str = "Reset", iid: str = "") -> bool:
         d = registry.get(type_id)
         if d is None:
             return False
         defaults = d.defaults()
-        return self._params(type_id, label, lambda pid, _old: defaults[pid], list(defaults) if pids is None else pids)
+        return self._params(type_id, label, lambda pid, _old: defaults[pid], list(defaults) if pids is None else pids, None, iid)
 
-    def differs(self, type_id: str, pids: Iterable[str] | None = None) -> bool:
-        e = self.find(type_id)
+    def differs(self, type_id: str, pids: Iterable[str] | None = None, iid: str = "") -> bool:
+        e = self.find(type_id, iid)
         return bool(e and (e.params if pids is None else any(p in e.params for p in pids)))
 
-    # ---- keys
-    def animated(self, type_id: str, pids: Iterable[str]) -> bool:
-        return any(isinstance(self.raw(type_id, p), Animated) for p in pids)
+    def add_effect(self, type_id: str, params: dict[str, Any] | None = None, label: str = "Add effect") -> str:
+        """Put a new effect or matte on the current node. Returns its id, or "" when that failed."""
+        e = EffectInstance(type_id, dict(params or {}))
+        part = part_of(type_id)
+        ok = registry.get(type_id) is not None and self.edit_node(label, lambda n: replace(n, **{part: (*getattr(n, part), e)}))
+        return e.id if ok else ""
 
-    def has_key(self, type_id: str, pids: Iterable[str]) -> bool:
+    def remove_effect(self, iid: str, label: str = "Remove effect") -> bool:
+        return self.edit_node(label, lambda n: replace(n, effects=tuple(e for e in n.effects if e.id != iid),
+                                                       matte=tuple(e for e in n.matte if e.id != iid)))
+
+    def enable_effect(self, iid: str, on: bool) -> bool:
+        def go(n: GradeNode) -> GradeNode:
+            return replace(n, **{part: tuple(replace(e, enabled=on) if e.id == iid else e for e in getattr(n, part))
+                                 for part in ("effects", "matte")})
+
+        return self.edit_node("Turn on" if on else "Turn off", go)
+
+    # ---- keys
+    def animated(self, type_id: str, pids: Iterable[str], iid: str = "") -> bool:
+        return any(isinstance(self.raw(type_id, p, iid), Animated) for p in pids)
+
+    def has_key(self, type_id: str, pids: Iterable[str], iid: str = "") -> bool:
         f = self.frame
         return any(isinstance(r, Animated) and any(abs(k.frame - f) < 1e-6 for k in r.keys)
-                   for r in (self.raw(type_id, p) for p in pids))
+                   for r in (self.raw(type_id, p, iid) for p in pids))
 
-    def key_frames(self, type_id: str, pids: Iterable[str]) -> list[float]:
-        return sorted({k.frame for p in pids for r in (self.raw(type_id, p),) if isinstance(r, Animated) for k in r.keys})
+    def key_frames(self, type_id: str, pids: Iterable[str], iid: str = "") -> list[float]:
+        return sorted({k.frame for p in pids for r in (self.raw(type_id, p, iid),) if isinstance(r, Animated) for k in r.keys})
 
-    def toggle_key(self, type_id: str, pids: Iterable[str]) -> bool:
+    def toggle_key(self, type_id: str, pids: Iterable[str], iid: str = "") -> bool:
         pids, f = list(pids), self.frame
-        if self.has_key(type_id, pids):
-            return self._params(type_id, "Remove key", lambda _p, old: remove_key(old, f), pids)
-        return self._params(type_id, "Add key", lambda _p, old: set_key(old, f, evaluate(old, f)), pids)
+        if self.has_key(type_id, pids, iid):
+            return self._params(type_id, "Remove key", lambda _p, old: remove_key(old, f), pids, None, iid)
+        return self._params(type_id, "Add key", lambda _p, old: set_key(old, f, evaluate(old, f)), pids, None, iid)
 
-    def go_to_key(self, type_id: str, pids: Iterable[str], step: int) -> None:
+    def go_to_key(self, type_id: str, pids: Iterable[str], step: int, iid: str = "") -> None:
         f = self.frame
-        keys = self.key_frames(type_id, pids)
+        keys = self.key_frames(type_id, pids, iid)
         near = [k for k in keys if k > f + 1e-6] if step > 0 else [k for k in keys if k < f - 1e-6]
         if near:
             self.session.set_playhead(round(self.session.playhead + (near[0] if step > 0 else near[-1]) - f))
