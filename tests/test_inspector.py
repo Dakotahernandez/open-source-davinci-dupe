@@ -456,3 +456,19 @@ def test_a_still_has_a_length_but_no_speed(panel, s):
     assert sec.length.isVisible() and not sec.speed.isVisible() and not sec.reverse.isVisible()
     sec.length._edited(0, 100, True)
     assert (clip(s, c.id).duration, clip(s, c.id).speed) == (100, 1.0)
+
+
+def test_adding_an_effect_opens_its_settings(s, panel):
+    from splicewell.ui.effects_browser.apply import apply_effect
+
+    s.set_selection({"solid"})
+    panel.show_tab("video")
+    assert apply_effect(s, "color.exposure")
+    c = s.selected_clips()
+    assert len(c) == 1 and c[0].effects and panel.tab == "effects"
+    panel.show_tab("video")
+    s.undo()
+    assert panel.tab == "video", "taking one away leaves the page alone"
+    panel.show_tab("video")
+    s.update_clip("Move", c[0].id, lambda x: replace(x, opacity=0.5))
+    assert panel.tab == "video"

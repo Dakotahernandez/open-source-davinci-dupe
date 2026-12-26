@@ -288,7 +288,15 @@ class InspectorPanel(QWidget):
         # The media list matters to the file page, and settings such as frame rate to all.
         return (self.session.project.media, *(find_owner(tl, i)[1] for i in (*t.clips, *t.sound, t.other) if i), *(tr.locked for tr in tl.tracks))
 
-    def _project(self, _old, _new) -> None:
+    def _gained_effect(self, old) -> bool:
+        """An effect was just put on the only clip shown, from the browser or by dropping it."""
+        tl = old.timeline(self.session.timeline_id)
+        if len(self.targets.picture) != 1 or tl is None:
+            return False
+        was, now = find_owner(tl, self.targets.picture[0])[1], find_owner(self.session.timeline, self.targets.picture[0])[1]
+        return isinstance(was, Clip) and isinstance(now, Clip) and len(now.effects) > len(was.effects)
+
+    def _project(self, old, _new) -> None:
         now = self._state()
         if self._seen is not None and len(now) == len(self._seen) and all(a is b for a, b in zip(now, self._seen, strict=True)):
             return
@@ -297,6 +305,8 @@ class InspectorPanel(QWidget):
             self.retarget()
             return
         self._seen = now
+        if self.tab == "video" and self._gained_effect(old):
+            self.show_tab("effects")  # where its settings are
         page = self.pages.get(self.tab)
         if page is not None:
             page.retarget()
