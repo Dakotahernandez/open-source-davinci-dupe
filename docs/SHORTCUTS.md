@@ -90,6 +90,7 @@ You can change any of them in the app with **Keyboard shortcuts** in the Help me
 | Fit source to in and out | Shift+F10 |
 | Replace clip with source | Ctrl+F10 |
 | Match frame | F |
+| Back out of the compound clip | Shift+Esc |
 | New timeline | Ctrl+Alt+N |
 | Snapping | N |
 | Linked selection | Ctrl+Shift+L |
