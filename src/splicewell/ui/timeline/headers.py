@@ -204,7 +204,7 @@ class TrackHeaders(QWidget):
         if part == "solo":
             return "solo", t.solo, "accent"
         if t.kind == "audio":
-            return ("mute", True, "danger") if t.muted else ("speaker", True, "text_dim")
+            return ("mute", True, "danger") if t.muted else ("volume", True, "text_dim")
         return ("eye_off", True, "danger") if t.muted else ("eye", True, "text_dim")
 
     def _code(self, row: Row) -> str:

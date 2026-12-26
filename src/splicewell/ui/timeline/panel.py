@@ -128,7 +128,7 @@ class TimelinePanel(QWidget):
         self.picker.activated.connect(lambda i: self.session.set_timeline(self.picker.itemData(i)))
         lay.addWidget(self.picker, 1)
         self.services.actions["timeline.new"].setIcon(icon("add"))
-        self.services.actions["timeline.settings"].setIcon(icon("gear"))
+        self.services.actions["timeline.settings"].setIcon(icon("settings"))
         lay.addWidget(self._button("timeline.new"))
         lay.addWidget(self._button("timeline.settings"))
         lay.addStretch(2)

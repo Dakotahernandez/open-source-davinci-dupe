@@ -62,7 +62,7 @@ class Commands(QObject):
         gone = lambda: pick() or c.gap is not None  # noqa: E731
         for tool, label, key, tip in TOOLS:
             add(f"tool.{tool}", f"{label} tool", lambda t=tool: self._tool(t), key, "Timeline", "tools", checkable=True,
-                ic={"slip": "", "slide": ""}.get(tool, tool), tip=tip)
+                ic=tool, tip=tip)
 
         if "edit.undo" not in self.reg.commands:
             add("edit.undo", "Undo", s.undo, "Ctrl+Z", "Edit", "undo", lambda: bool(s.undo_label()))
@@ -142,8 +142,8 @@ class Commands(QObject):
         for mode, label in (("page", "Page the timeline while playing"), ("smooth", "Scroll the timeline smoothly while playing"), ("off", "Keep the timeline still while playing")):
             add(f"view.follow_{mode}", label, lambda m=mode: c.set_follow(m), "", "View", "timeline follow", checkable=True)
 
-        add("view.zoom_in", "Zoom timeline in", lambda: self.zoom(1.5), "Ctrl+=", "View", "timeline zoom", ic="add")
-        add("view.zoom_out", "Zoom timeline out", lambda: self.zoom(1 / 1.5), "Ctrl+-", "View", "timeline zoom", ic="minus")
+        add("view.zoom_in", "Zoom timeline in", lambda: self.zoom(1.5), "Ctrl+=", "View", "timeline zoom", ic="zoom_in")
+        add("view.zoom_out", "Zoom timeline out", lambda: self.zoom(1 / 1.5), "Ctrl+-", "View", "timeline zoom", ic="zoom_out")
         add("view.zoom_fit", "Fit timeline to window", self.fit, "Shift+Z", "View", "timeline zoom", ic="fit")
         add("view.zoom_selection", "Zoom to selection", self.zoom_selection, "Alt+Z", "View", "timeline zoom", pick)
 

@@ -483,12 +483,12 @@ class ClipPainter(QObject):
         p.setPen(QPen(color("text", 120), 1))
         p.setBrush(color("text", 38))
         p.drawPolygon(QPolygonF([QPointF(r.left() + 1, r.top() + 1), QPointF(r.left() + 1, r.bottom() - 1), QPointF(r.right() - 1, r.bottom() - 1)]))
-        if r.width() > 46 and r.height() >= 14:
-            d = registry.get(x.type)
+        d = registry.get(x.type)
+        name = d.name if d else x.type
+        if r.height() >= 14 and self.small_metrics.horizontalAdvance(name) + 10 < r.width():
             p.setFont(self.small)
             p.setPen(color("text"))
-            p.drawText(r.adjusted(4, 0, -4, 0), Qt.AlignmentFlag.AlignCenter,
-                       self.small_metrics.elidedText(d.name if d else x.type, Qt.TextElideMode.ElideRight, r.width() - 8))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, name)
         p.restore()
 
 

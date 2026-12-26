@@ -1,0 +1,436 @@
+"""The timeline panel, driven with real mouse and key events, checked on the model they leave."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent, QWheelEvent
+from PySide6.QtWidgets import QApplication
+
+from splicewell.model import AudioInfo, Clip, MediaItem, VideoInfo, new_id, new_project, ops
+from splicewell.model.params import Animated
+from splicewell.ui.session import EditorSession
+from splicewell.ui.timeline import panel as timeline_panel
+from splicewell.ui.timeline.canvas import EFFECT_MIME, MEDIA_MIME, RULER
+from splicewell.ui.timeline.hits import fade_handle_x
+from splicewell.ui.timeline.paint import line_y, name_height
+
+L, NONE = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+SHIFT, CTRL, ALT = Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.AltModifier
+
+
+class FakeServices:
+    """Enough for the panel, with no decoding threads."""
+
+    def __init__(self):
+        from splicewell.ui.actions import ActionRegistry
+
+        self.actions = ActionRegistry()
+
+
+def item(mid, seconds=10, fps=Fraction(24), size=(1920, 1080), sound=True):
+    return MediaItem(mid, f"{mid}.mp4", f"/nowhere/{mid}.mp4", "video", Fraction(seconds), VideoInfo(*size, fps),
+                     AudioInfo(48000, 2) if sound else None)
+
+
+def project(cuts=((48, 24), (48, 48), (48, 24))):
+    """V1 and A1 with linked clips laid end to end: (length, frames of head handle)."""
+    items = tuple(item(f"m{i}") for i in range(len(cuts)))
+    p = replace(new_project(), media=items)
+    tl, at = p.timelines[0], 0
+    v1, a1 = tl.video_tracks()[0], tl.audio_tracks()[0]
+    for m, (n, head) in zip(items, cuts, strict=True):
+        v, a = ops.media_clips(m, tl, at, Fraction(head, 24), Fraction(head + n, 24))
+        tl = ops.overwrite(tl, {v1.id: [v], a1.id: [a]}, at)
+        at += n
+    return p.with_timeline(tl)
+
+
+class Driver:
+    def __init__(self, qtbot, p=None, services=None):
+        self.s = EditorSession(p or project())
+        self.sv = services or FakeServices()
+        self.w = timeline_panel.create(self.s, self.sv)
+        self.w.ctrl.match_first = None
+        qtbot.addWidget(self.w)
+        self.w.resize(1200, 460)
+        self.w.show()
+        QApplication.processEvents()
+        self.c, self.v = self.w.canvas, self.w.view
+        self.v.ppf, self.v.x = 5.0, 0.0
+        self.v.changed.emit()
+        self.s.set_playhead(400)
+        self.v.set_x(0)
+
+    @property
+    def tl(self):
+        return self.s.timeline
+
+    def clips(self, kind="video", i=0):
+        return [t for t in self.tl.tracks if t.kind == kind][i].clips
+
+    def spans(self, kind="video", i=0):
+        return [(c.start, c.end) for c in self.clips(kind, i)]
+
+    def at(self, frame, kind="video", i=0, y=None) -> QPointF:
+        """A point over ``frame`` on a track, by default low in the clip, clear of handles."""
+        row = self.v.row_of([t for t in self.tl.tracks if t.kind == kind][i].id)
+        return QPointF(self.v.fx(frame), RULER + self.v.ry(row) + (row.h - 6 if y is None else y))
+
+    def ruler(self, frame, y=20) -> QPointF:
+        return QPointF(self.v.fx(frame), y)
+
+    def mouse(self, kind, pos, mods=NONE, button=L):
+        t = {"press": QMouseEvent.Type.MouseButtonPress, "move": QMouseEvent.Type.MouseMove, "release": QMouseEvent.Type.MouseButtonRelease,
+             "double": QMouseEvent.Type.MouseButtonDblClick}[kind]
+        held = button if kind != "release" else Qt.MouseButton.NoButton
+        e = QMouseEvent(t, pos, self.c.mapToGlobal(pos), button if kind != "move" else Qt.MouseButton.NoButton, held, mods)
+        QApplication.sendEvent(self.c, e)
+
+    def drag(self, a, b, mods=NONE, button=L, release=True, steps=4):
+        self.mouse("press", a, mods, button)
+        for i in range(1, steps + 1):
+            self.mouse("move", a + (b - a) * i / steps, mods, button)
+        if release:
+            self.mouse("release", b, mods, button)
+
+    def click(self, pos, mods=NONE):
+        self.mouse("press", pos, mods)
+        self.mouse("release", pos, mods)
+
+    def do(self, command):
+        self.sv.actions.refresh()
+        self.sv.actions.trigger(command)
+
+    def undo_depth(self):
+        return len(self.s._undo)
+
+
+@pytest.fixture
+def d(qtbot):
+    return Driver(qtbot)
+
+
+def test_move_is_one_undo_step_and_keeps_sound_in_sync(d):
+    before = d.s.project
+    d.drag(d.at(110), d.at(130))
+    assert d.spans() == [(0, 48), (48, 96), (116, 164)] == d.spans("audio")
+    assert d.undo_depth() == 1
+    d.s.undo()
+    assert d.s.project is before
+
+
+def test_nothing_changes_until_release_and_escape_cancels(d, qtbot):
+    before = d.s.project
+    d.drag(d.at(110), d.at(150), release=False)
+    assert d.s.project is before
+    assert d.c.tl is not d.tl, "the drag shows a preview"
+    qtbot.keyClick(d.c, Qt.Key.Key_Escape)
+    d.mouse("release", d.at(150))
+    assert d.s.project is before and d.undo_depth() == 0
+
+
+def test_move_snaps_to_clip_edges_and_n_switches_it_off(d):
+    d.drag(d.at(110), d.at(130))  # leaves a gap at 96..116
+    d.drag(d.at(130), d.at(111))  # one frame from touching
+    assert d.spans()[2] == (96, 144)
+    d.s.undo()
+    d.do("timeline.snap")
+    d.drag(d.at(130), d.at(111))
+    assert d.spans()[2] == (97, 145)
+
+
+def test_drag_to_another_track_and_past_the_last_adds_one(d):
+    d.drag(d.at(110), d.at(110, i=1))
+    assert d.spans(i=1) == [(96, 144)] and len(d.spans()) == 2
+    assert d.spans("audio") == [(0, 48), (48, 96), (96, 144)], "linked sound stays on its track"
+    top = QPointF(d.v.fx(110), RULER + d.v.top() - d.v.y - 12)
+    d.drag(d.at(110, i=1), top)
+    assert len(d.tl.video_tracks()) == 3 and d.spans(i=2) == [(96, 144)]
+
+
+def test_alt_drag_duplicates(d):
+    d.drag(d.at(20), d.at(20 + 200), ALT)
+    assert d.spans() == [(0, 48), (48, 96), (96, 144), (200, 248)]
+    assert {c.start for c in d.s.selected_clips()} == {200}
+    assert d.undo_depth() == 1
+
+
+def test_ctrl_drag_inserts(d):
+    d.drag(d.at(110), d.at(61), CTRL)  # the third clip goes in at the first cut, near frame 48
+    assert d.spans() == [(0, 48), (48, 96), (96, 144)] == d.spans("audio")
+    assert [c.name for c in d.clips()] == ["m0.mp4", "m2.mp4", "m1.mp4"]
+
+
+def test_trim_stops_at_the_end_of_the_footage(d):
+    d.drag(d.at(143.2), d.at(700))  # 240 frames of source, 24 used before the in point
+    assert d.spans()[2] == (96, 96 + 240 - 24) == d.spans("audio")[2]
+    d.drag(d.at(0.6), d.at(12.4))
+    assert d.spans()[0] == (12, 48)
+    assert d.clips()[0].source_in == Fraction(36, 24)
+
+
+def test_trim_tool_ripples_rolls_slips_and_slides(d):
+    d.do("tool.trim")
+    d.drag(d.at(47), d.at(37))  # out edge of the first clip
+    assert d.spans() == [(0, 38), (38, 86), (86, 134)] == d.spans("audio")
+    d.s.undo()
+    d.drag(d.at(48.2), d.at(58.2))
+    assert d.spans() == [(0, 58), (58, 96), (96, 144)] == d.spans("audio")
+    d.s.undo()
+    d.drag(d.at(70), d.at(60))
+    assert d.spans()[1] == (48, 96) and d.clips()[1].source_in == Fraction(58, 24)
+    d.s.undo()
+    d.drag(d.at(70, y=6), d.at(76, y=6))
+    assert d.spans() == [(0, 54), (54, 102), (102, 144)]
+    d.s.undo()
+    assert d.undo_depth() == 0
+
+
+def test_slip_stops_at_the_start_of_the_source(d):
+    d.do("tool.trim")
+    d.drag(d.at(70), d.at(170))
+    assert d.clips()[1].source_in == 0
+
+
+def test_razor_cuts_the_linked_clips_and_shift_cuts_all(d):
+    d.do("tool.razor")
+    d.mouse("move", d.at(20))
+    d.click(d.at(20))
+    assert d.spans()[:2] == [(0, 20), (20, 48)] == d.spans("audio")[:2]
+    tl = d.tl
+    v2 = tl.video_tracks()[1]
+    d.s.edit_timeline("x", lambda tl: ops.overwrite(tl, {v2.id: [Clip(new_id(), "title", "T", 60, 40)]}, 60))
+    d.mouse("move", d.at(80))
+    d.click(d.at(80), SHIFT)
+    assert (60, 80) in d.spans(i=1) and (80, 96) in d.spans()
+
+
+def test_rubber_band_and_modifier_selection(d):
+    d.drag(QPointF(d.v.fx(170), d.at(0, i=1).y()), d.at(60, "audio"))
+    assert {c.start for c in d.s.selected_clips()} == {48, 96}
+    d.click(d.at(200))
+    assert not d.s.selection
+    d.click(d.at(20))
+    assert len(d.s.selection) == 2, "the linked sound comes along"
+    d.click(d.at(110), SHIFT)
+    assert len(d.s.selection) == 6, "everything between"
+    d.click(d.at(60), CTRL)
+    assert {c.start for c in d.s.selected_clips()} == {0, 96}
+    d.click(d.at(60), ALT)
+    assert len(d.s.selection) == 1
+
+
+def test_gap_can_be_clicked_and_closed(d, qtbot):
+    d.drag(d.at(110), d.at(130))
+    d.click(d.at(100))
+    assert d.w.ctrl.gap[1:] == (96, 116)
+    d.do("edit.ripple_delete")
+    assert d.spans()[2] == (96, 144) and d.w.ctrl.gap is None
+
+
+def test_fade_handles(d):
+    c = d.clips("audio")[0]
+    row = d.v.row_of(d.tl.audio_tracks()[0].id)
+    x, _ = fade_handle_x(d.v, c, "audio")
+    a = QPointF(x, d.at(0, "audio", y=name_height(row.h) + 6).y())
+    d.drag(a, a + QPointF(12 * d.v.ppf, 0))
+    assert d.clips("audio")[0].audio.fade_in == 12 and d.undo_depth() == 1
+    assert d.clips()[0].fade_in == 0
+
+
+def test_volume_line_drags_and_alt_click_keys_it(d, qtbot):
+    row = d.v.row_of(d.tl.audio_tracks()[0].id)
+    y = line_y(0.0, "audio", row.h)
+    a = d.at(20, "audio", y=y)
+    d.drag(a, a + QPointF(0, 6))
+    g = d.clips("audio")[0].audio.gain_db
+    assert -20 < g < -4 and d.undo_depth() == 1
+    a = d.at(20, "audio", y=line_y(g, "audio", row.h))
+    d.click(a, ALT)
+    g2 = d.clips("audio")[0].audio.gain_db
+    assert isinstance(g2, Animated) and g2.keys[0].frame == 20 and g2.keys[0].value == g
+    d.click(a, ALT)
+    assert d.clips("audio")[0].audio.gain_db == g, "Alt+click on the key takes it away"
+    d.drag(a, a + QPointF(0, -20), release=False)
+    assert d.clips("audio")[0].audio.gain_db != g, "level drags are heard at once"
+    qtbot.keyClick(d.c, Qt.Key.Key_Escape)
+    assert d.clips("audio")[0].audio.gain_db == g
+
+
+def test_transition_add_and_drag_its_edge(d):
+    d.s.set_playhead(50)
+    d.do("clip.transition")
+    tr = d.tl.video_tracks()[0].transitions[0]
+    assert (tr.start, tr.duration) == (36, 24) and d.tl.audio_tracks()[0].transitions
+    d.drag(d.at(tr.end + 0.2), d.at(tr.end + 6.2))
+    tr = d.tl.video_tracks()[0].transitions[0]
+    assert (tr.start, tr.end) == (30, 66)
+    d.click(d.at(48))
+    assert d.s.selection == {tr.id}
+    d.do("edit.delete")
+    assert not d.tl.video_tracks()[0].transitions and len(d.clips()) == 3
+
+
+def test_scrub_markers_and_range_on_the_ruler(d, qtbot):
+    d.drag(d.ruler(10), d.ruler(30.5))
+    assert d.s.playhead == 30 and d.undo_depth() == 0
+    d.do("mark.marker")
+    d.s.set_playhead(80)
+    d.drag(d.ruler(30, 26), d.ruler(41, 26))
+    assert [m.frame for m in d.tl.markers] == [41] and d.undo_depth() == 2
+    d.s.set_playhead(10)
+    d.do("mark.in")
+    d.s.set_playhead(99)
+    d.do("mark.out")
+    assert (d.tl.in_point, d.tl.out_point) == (10, 100)
+    d.drag(d.ruler(100, 6), d.ruler(120, 6))
+    assert d.tl.out_point == 120
+    d.do("mark.clear")
+    assert (d.tl.in_point, d.tl.out_point) == (None, None)
+
+
+def test_keyboard_commands(d, qtbot):
+    d.s.set_playhead(20)
+    d.do("clip.split")
+    assert d.spans()[:2] == [(0, 20), (20, 48)] == d.spans("audio")[:2]
+    d.do("clip.trim_head")  # nothing: the playhead is on the cut
+    d.s.set_playhead(60)
+    d.do("clip.trim_head")
+    assert d.spans() == [(0, 20), (20, 48), (48, 84), (84, 132)] == d.spans("audio")
+    assert d.s.playhead == 48
+    d.s.set_playhead(60)
+    d.do("clip.trim_tail")
+    assert d.spans()[2:] == [(48, 60), (60, 108)]
+    d.do("timeline.next_edit")
+    assert d.s.playhead == 108
+    d.do("timeline.previous_edit")
+    assert d.s.playhead == 60
+    d.click(d.at(30))
+    d.do("edit.ripple_delete")
+    assert d.spans() == [(0, 20), (20, 32), (32, 80)] == d.spans("audio")
+    d.do("edit.select_all")
+    d.do("clip.enable")
+    assert not any(c.enabled for c in d.clips())
+
+
+def test_copy_paste_duplicate_nudge(d):
+    d.click(d.at(110))
+    d.do("edit.copy")
+    d.s.set_playhead(200)
+    d.do("edit.paste")
+    assert d.spans()[-1] == (200, 248) == d.spans("audio")[-1] and d.s.playhead == 248
+    d.do("clip.nudge_right_more")
+    d.do("clip.nudge_right_more")
+    assert d.spans()[-1] == (210, 258) and d.undo_depth() == 2, "nudges in a row are one step"
+    d.do("edit.duplicate")
+    assert d.spans()[-1] == (258, 306)
+
+
+def test_locked_track_does_not_move(d):
+    t = d.tl.video_tracks()[0]
+    d.w.headers.press_part(t, "lock")
+    d.drag(d.at(110), d.at(160))
+    assert d.spans() == [(0, 48), (48, 96), (96, 144)]
+
+
+def test_header_buttons_rename_and_height(d, qtbot):
+    h, t = d.w.headers, d.tl.audio_tracks()[0]
+    row = d.v.row_of(t.id)
+    for part, field in (("mute", "muted"), ("solo", "solo"), ("lock", "locked")):
+        qtbot.mouseClick(h, L, NONE, h.parts(row)[part].center())
+        assert getattr(d.tl.audio_tracks()[0], field)
+    assert d.w.ctrl.target("audio").id != t.id, "a locked track takes no new clips"
+    qtbot.mouseDClick(h, L, NONE, h.parts(row)["name"].center())
+    h._editor.setText("Voice")
+    qtbot.keyClick(h._editor, Qt.Key.Key_Return)
+    assert d.tl.audio_tracks()[0].name == "Voice"
+    n = d.undo_depth()
+    y = int(d.v.ry(d.v.row_of(t.id))) + RULER + row.h
+    qtbot.mousePress(h, L, NONE, QPoint(100, y))
+    for dy in (5, 20, 40):
+        qtbot.mouseMove(h, QPoint(100, y + dy))
+    h._drag_to(QPointF(100, y + 40))
+    qtbot.mouseRelease(h, L, NONE, QPoint(100, y + 40))
+    assert d.tl.audio_tracks()[0].height == 96 and d.undo_depth() == n + 1
+
+
+def test_wheel_zooms_at_the_pointer(d):
+    x = 400.0
+    f = d.v.xf(x)
+    e = QWheelEvent(QPointF(x, 100), d.c.mapToGlobal(QPointF(x, 100)), QPoint(), QPoint(0, 120), Qt.MouseButton.NoButton, CTRL,
+                    Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(d.c, e)
+    assert d.v.ppf > 5.5 and abs(d.v.xf(x) - f) < 0.5
+    d.do("view.zoom_fit")
+    assert d.v.fx(0) >= 0 and d.v.fx(d.tl.duration) <= d.v.width
+
+
+def _drop(d, mime, pos, mods=NONE):
+    enter = QDragEnterEvent(pos.toPoint(), Qt.DropAction.CopyAction, mime, L, mods)
+    d.c.dragEnterEvent(enter)
+    from PySide6.QtGui import QDragMoveEvent
+
+    d.c.dragMoveEvent(QDragMoveEvent(pos.toPoint(), Qt.DropAction.CopyAction, mime, L, mods))
+    d.c.grab()  # the ghost paints
+    d.c.dropEvent(QDropEvent(pos, Qt.DropAction.CopyAction, mime, L, mods))
+
+
+def test_drop_media_on_a_track_above_and_insert(d):
+    mime = QMimeData()
+    mime.setData(MEDIA_MIME, json.dumps(["m0"]).encode())
+    _drop(d, mime, d.at(145))
+    assert d.spans()[-1] == (144, 384) == d.spans("audio")[-1], "it snaps to the last clip"
+    _drop(d, mime, QPointF(d.v.fx(50), RULER + 4) if d.v.top() - d.v.y > 8 else QPointF(d.v.fx(50), RULER + d.v.top() - d.v.y - 8))
+    assert len(d.tl.video_tracks()) == 3 and d.spans(i=2)[0][0] == 48
+    n = len(d.clips())
+    _drop(d, mime, d.at(48), CTRL)
+    assert len(d.clips()) == n + 1 and (48, 288) in d.spans()
+
+
+def test_drop_effect_and_transition(d):
+    for eid, frame in (("color.exposure", 20), ("transition.dissolve", 50)):
+        mime = QMimeData()
+        mime.setData(EFFECT_MIME, json.dumps({"type": eid}).encode())
+        _drop(d, mime, d.at(frame))
+    assert [e.type for e in d.clips()[0].effects] == ["color.exposure"]
+    assert d.tl.video_tracks()[0].transitions[0].type == "transition.dissolve"
+
+
+def test_source_placement(d):
+    d.s.preview_media_requested.emit("m1")
+    d.s.set_playhead(48)
+    d.do("timeline.insert")
+    assert d.spans()[:3] == [(0, 48), (48, 288), (288, 336)] and d.s.playhead == 288
+    d.do("timeline.append")
+    assert d.spans()[-1] == (384, 624)
+
+
+def test_track_drag_reorders(d, qtbot):
+    d.do("timeline.add_video")
+    ids = [t.id for t in d.tl.video_tracks()]
+    d.w.ctrl.move_track(ids[0], 1)
+    assert [t.id for t in d.tl.video_tracks()] == [ids[1], ids[0], ids[2]]
+
+
+def test_empty_and_missing_timeline_paint(qtbot):
+    d = Driver(qtbot, new_project())
+    d.w.grab()
+    d.do("view.zoom_fit")
+    d.s.open_project(replace(new_project(), timelines=()))
+    d.w.grab()
+    d.sv.actions.refresh()
+
+
+def test_files_from_the_desktop_are_accepted(d):
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile("/tmp/x.mp4")])
+    got = []
+    d.w.canvas.files_dropped.disconnect()
+    d.w.canvas.files_dropped.connect(lambda p, w: got.append((p, w["frame"])))
+    _drop(d, mime, d.at(145))
+    assert got == [(["/tmp/x.mp4"], 144)]
