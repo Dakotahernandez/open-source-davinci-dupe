@@ -13,7 +13,8 @@ that nobody has yet sat at a computer of that kind and used it for an edit.
 * Position, scale, rotation, crop, opacity, blend modes, speed changes and keyframes with curves.
 * Titles, generators, picture effects and transitions. Each is drawn both by the processor and on the graphics card, and the
   two are compared.
-* Grading with nodes, wheels, curves, LUTs, colour range and shape mattes, and scopes.
+* Grading with nodes, wheels, curves, LUTs, colour range and shape mattes, and scopes. Shapes can follow what they cover, a shot can be
+  balanced or matched to another, and a grade can be saved as a `.cube` LUT or a colour decision list.
 * A mixer with effects, fades, keyframes, loudness measuring and normalising. In exported files, sound lands within
   a hundredth of a second of where it belongs.
 * Export to MP4, MOV, MKV, MXF, WebM, GIF, WebP, picture sequences and sound files, with a queue, and from a terminal.

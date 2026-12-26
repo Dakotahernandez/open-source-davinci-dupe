@@ -114,14 +114,17 @@ Open **Grade** and select a clip on the timeline or put the playhead on it. A go
 1. **Exposure and contrast.** Watch the scopes on the right while you turn **Contrast** or drag the rings under the wheels. Lift
    moves the dark parts, Gamma the middle and Gain the bright parts.
 2. **Balance.** Use **Warmth** and **Tint**, or drag inside a wheel towards the colour you want more of.
+   The wand button above the wheels balances a shot for you, or matches it to the shot before, the shot after or one you keep as the reference.
 3. **Strength of colour.** Use **Saturation**, gently.
 4. **A look.** Pick one on the left and press **Apply**. LUT files (`.cube`) go in with the cube button.
 
 To change only part of the picture, press **Alt+S** to add a node. A node is one step of the grade, and steps run from left to right. Then limit that node with
-a shape or a range of colours, using the buttons above the curves. A shape can follow something that moves.
+a shape or a range of colours, using the buttons above the curves. Press **Track** under a shape to make it
+follow what it covers.
 
 **View > Before and after wipe** compares the grade with the original. Copy a grade with **Grade > Copy grade** and paste it on
 another clip. Save one you like with **Grade > Save this look**.
+For other programs, **Grade > Export grade as a LUT** writes a `.cube` file. A grade that you turn off stays off in exports, and the Export page says so.
 
 ## Sound
 

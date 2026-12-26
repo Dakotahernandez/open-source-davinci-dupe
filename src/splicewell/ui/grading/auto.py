@@ -186,16 +186,19 @@ class AutoTools(QObject):
                 for k, v in got.items():
                     keys[k] = tracking.merge_keys(keys[k], v) if k in keys else v
                 if info.lost_at == here:
-                    raise ValueError(info.message)
+                    return {}, [], info.message
                 if info.lost_at is not None:
                     notes.append(self.timecode(at + info.lost_at))
                 if job.cancelled:
                     break
-            return keys, notes
+            return keys, notes, ""
 
         def finished(out) -> None:
             self._track_over()
-            keys, notes = out
+            keys, notes, trouble = out
+            if trouble:
+                self.services.notify(trouble, "warn")
+                return
             self._write_keys(where, keys, "Track shape")
             if notes:
                 self.services.notify(f"Lost the shape at {' and '.join(notes)}. Go there, put it right by hand, and track on from there.", "info")
