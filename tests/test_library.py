@@ -304,6 +304,17 @@ def test_missing_files_show_and_come_back(panel, app, clips, qtbot, tmp_path):
     qtbot.waitUntil(lambda: names(panel) == [], timeout=3000)
 
 
+def test_a_lost_proxy_falls_back_to_the_original(panel, app, clips, qtbot, tmp_path):
+    session = app[0]
+    px = tmp_path / "p.mov"
+    px.write_bytes(b"x")
+    session.add_media([replace(probe(clips["a"]), proxy_path=str(px))])
+    qtbot.waitUntil(lambda: panel.watch._stamps.get(str(px)) is not None, timeout=3000)
+    px.unlink()
+    panel.watch.look()
+    qtbot.waitUntil(lambda: session.project.media[0].proxy_path == "", timeout=3000)
+
+
 def test_hover_scrubs_through_the_clip(panel, app, clips, qtbot):
     session, services, _ = app
     session.add_media([probe(clips["a"])])

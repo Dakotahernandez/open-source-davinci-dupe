@@ -26,6 +26,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ..model.types import MediaItem, Project
 from .cache import cache_dir
+from .convert import Converter
 from .reader import FOREVER, SequenceReader, VideoReader
 
 log = logging.getLogger(__name__)
@@ -70,13 +71,16 @@ def make_proxy(item: MediaItem, out: str | Path, scale: Fraction = Fraction(1, 2
             cc.width, cc.height, cc.pix_fmt, cc.color_range, cc.time_base = w, h, "yuvj420p", 2, tick
             t = Fraction(0)
             last = -1
+            convert = None
             while end is None or t < end:
                 if cancelled and cancelled():
                     raise ProxyCancelled
-                got = reader.picture(t, (w, h))
+                got = reader.fetch(t)
                 if got is None:
                     break
-                img, start, stop = got
+                frame, look, start, stop = got
+                convert = convert or Converter(*look)
+                img = convert(frame, (w, h))
                 if img.dtype == np.uint16:
                     img = (img >> 8).astype(np.uint8)
                 # The same matrix and range that the reader assumes for Motion JPEG.
@@ -122,10 +126,15 @@ class ProxyService(QObject):
         self._stop = False
         self._thread: threading.Thread | None = None
         self._session = None
+        self._jobs_list = None  # the window's list of work in progress
+        self._shown = None
+        self._asked = 0
+        self.changed.connect(self._show)
         self.finished.connect(self._store)
 
-    def bind(self, session) -> None:
-        """Finished proxies go into this session's project."""
+    def bind(self, session, jobs=None) -> None:
+        """Finished proxies go into this session's project. ``jobs`` is a ``ui.jobs.JobManager`` to show progress in."""
+        self._jobs_list = jobs
         if self._session is None:
             session.project_opened.connect(self.cancel)
         self._session = session
@@ -211,6 +220,22 @@ class ProxyService(QObject):
                     return
             self.finished.emit(mid, path, reason)
             self.changed.emit(mid)
+
+    def _show(self, _media_id: str) -> None:
+        """One line for all the proxies being made, with one Cancel."""
+        if self._jobs_list is None:
+            return
+        left = self.pending()
+        if not left:
+            if self._shown is not None:
+                self._shown.finish()
+            self._shown = None
+            self._asked = 0
+            return
+        if self._shown is None:
+            self._shown = self._jobs_list.add("Making proxies", cancel=self.cancel)
+        self._asked = max(self._asked, left)
+        self._shown.report((self._asked - left + self._done) / self._asked, f"{left} to go")
 
     def _store(self, media_id: str, path: str, reason: str) -> None:
         if self._session is None:

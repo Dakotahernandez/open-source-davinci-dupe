@@ -273,7 +273,7 @@ class LibraryPanel(QWidget):
         rows = build(p, self.place, self.filter, self.order, self.uses, self.watch.missing)
         if self.model.set_rows(rows):
             self.select({i for _k, i in keep}, scroll=False)
-        self.watch.follow(m.path for m in p.media)
+        self.watch.follow([m.path for m in p.media] + [m.proxy_path for m in p.media if m.proxy_path])
         self._show_place(rows)
         self._show_details()
         self.list.setColumnHidden(5, self.place == TIMELINES)
@@ -294,7 +294,7 @@ class LibraryPanel(QWidget):
         h = self.list.header()
         h.setSortIndicator(columns.get(self.order.key, -1), Qt.DescendingOrder if self.order.down else Qt.AscendingOrder)
         self.grid.hint = "" if self.session.project.media or self.filter.active or self.place not in (ROOT, ALL) else \
-            "Drop files or folders here, or press Import media"
+            "Drop files or folders here"
         if rows:
             self.views.setCurrentWidget(self.list if self.list_button.isChecked() else self.grid)
         else:
@@ -354,6 +354,10 @@ class LibraryPanel(QWidget):
         self.refresh()
 
     def _missing_changed(self) -> None:
+        lost = [m.id for m in self.session.project.media if m.proxy_path and m.proxy_path in self.watch.missing]
+        if lost:  # someone cleared the proxy folder: go back to the originals rather than show black
+            self.session.apply("Drop missing proxies", lambda p: edits.change_media(p, lost, proxy_path=""))
+            self.session.status.emit(f"{len(lost)} prox{'ies are' if len(lost) != 1 else 'y is'} gone, so the original{'s are' if len(lost) != 1 else ' is'} used")
         self.refresh()
         self._repaint()
 

@@ -44,6 +44,8 @@ KINDS = {
     "old.avi": dict(frames=60, codec="mpeg4", opts={"q": "3"}),
     "intra.mov": dict(frames=40, codec="prores_ks", pix="yuv422p10le"),
     "hevc_open.mp4": dict(frames=60, codec="libx265", opts={"preset": "ultrafast", "x265-params": "log-level=0:keyint=12:min-keyint=12:open-gop=1:bframes=3"}),
+    "av1.mkv": dict(frames=40, codec="libsvtav1", opts={"preset": "12", "g": "20", "crf": "30"}),
+    "bare.h264": dict(frames=30, fps=Fraction(25), opts=X264 | {"g": "10", "bf": "2"}),
     "vp9.webm": dict(frames=40, codec="libvpx-vp9", opts={"deadline": "realtime", "cpu-used": "8", "b": "2M"}),
 }
 
@@ -77,9 +79,11 @@ def test_every_access_pattern_is_exact(made, name):
     for label, order in orders.items():
         r = VideoReader(path)
         for i in order:
-            img, a, b = r.picture(Fraction(i) / fps, (160, 90))
-            assert read_number(img) == min(i, n - 1), f"{name} {label} frame {i}"
+            frame, _look, a, b = r.fetch(Fraction(i) / fps)
+            assert read_number(frame.to_ndarray(format="rgb24")) == min(i, n - 1), f"{name} {label} frame {i}"
             assert a <= Fraction(i) / fps + r.eps < b
+            if i < n - 1 and name != "ntsc.mkv":
+                assert abs(b - Fraction(i + 1) / fps) <= r.tb, f"{name} {label} frame {i} says it lasts until {b * fps}"
         r.close()
 
 
@@ -123,7 +127,7 @@ def test_backwards_does_not_decode_everything_again(made):
     r._pictures = counted
     for i in range(89, -1, -1):
         r.frame_at(Fraction(i, 24))
-    assert count < 90 * 4
+    assert count < 90 * 3
 
 
 def test_damaged_file_keeps_going(made, tmp_path):
@@ -353,6 +357,26 @@ def test_many_threads_at_once(clips):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert not wrong
+
+
+def test_neighbouring_frames_share_one_reader(made):
+    """Several frames drawn at once must not each decode the file from the last key picture."""
+    s = MediaSource()
+    path = made("long_gop.mp4")
+    wrong = []
+
+    together = threading.Barrier(4)
+
+    def run(k):
+        for i in range(k, 80, 4):
+            together.wait(20)
+            if read_number(s.picture_u8(path, "video", Fraction(i, 24), (160, 90))) != i:
+                wrong.append(i)
+
+    ts = [threading.Thread(target=run, args=(k,)) for k in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not wrong and len(s._idle[path]) == 1 and not s._reading and not s._doing
 
 
 def test_missing_and_replaced_files(clips, tmp_path):

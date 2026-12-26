@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...media.sequence import reader_kind
+from ...media.tags import read_path
 from ...model.types import MediaItem, Timeline
 from .. import icons
 from ..theme import C, color
@@ -73,9 +74,9 @@ class CardPainter:
         v = m.video
         if v.width * box.height() > v.height * box.width():  # wider than the box
             h = max(1, round(h * v.height * box.width() / (v.width * box.height())))
-        img = None if row.missing else self.services.thumbs.get(m.path, reader_kind(m), t, h)
+        img = None if row.missing else self.services.thumbs.get(read_path(m), reader_kind(m), t, h)
         if img is None:
-            img = self.services.thumbs.near(m.path, t, h)
+            img = self.services.thumbs.near(read_path(m), t, h)
         if img is not None:
             k = min(box.width() / img.width(), box.height() / img.height())
             w, hh = round(img.width() * k), round(img.height() * k)
@@ -255,7 +256,7 @@ class CardDelegate(_Editing):
         if row.kind == "bin":
             return f"{row.count} item{'s' * (row.count != 1)}" if row.count else "Empty"
         if row.kind == "timeline":
-            return f"Timeline, {picture_text(row)}"
+            return f"{picture_text(row)} timeline"
         if row.obj.video:
             return picture_text(row)
         return f"{row.obj.audio.sample_rate / 1000:g} kHz sound"
@@ -324,10 +325,12 @@ class ListDelegate(_Editing):
             x += 13
         w = option.rect.right() - x - 4
         if row.kind == "media" and row.obj.rating:
-            sw = self.p.stars_width(row.obj.rating) + 4
-            if w - sw > 50:
-                self.p.stars(q, option.rect.right() - sw, option.rect.center().y() - 7, row.obj.rating)
-                w -= sw + 4
+            # One star and its number, so that the name keeps the room.
+            at = option.rect.right() - 26
+            q.drawPixmap(at, option.rect.center().y() - 5, icons.pixmap("star_filled", 12, C["accent"], q.device().devicePixelRatioF()))
+            q.setPen(color("accent"))
+            q.drawText(QRect(at + 14, option.rect.y(), 10, option.rect.height()), Qt.AlignVCenter, str(row.obj.rating))
+            w -= 28
         q.setPen(self.p.name_colour(row))
         q.drawText(QRect(x, option.rect.y(), w, option.rect.height()), Qt.AlignVCenter,
                    QFontMetrics(q.font()).elidedText(row.name, Qt.ElideMiddle, w))

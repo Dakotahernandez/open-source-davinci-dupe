@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 import time as clock
 from bisect import bisect_right, insort
@@ -28,6 +29,7 @@ from .timing import start_of, video_stream
 log = logging.getLogger(__name__)
 FOREVER = Fraction(10**9)
 REVERSE_BYTES = 160 * 1024 * 1024  # decoded pictures kept by a reader that is running backwards
+FORWARD_BYTES = 40 * 1024 * 1024  # and forwards, for frames drawn side by side and small steps back
 ERRORS = (av.error.FFmpegError, OSError, IndexError, ValueError)
 
 
@@ -53,6 +55,23 @@ def open_container(path: str, hwaccel: str = ""):
         except Exception as e:  # no such device, driver or codec support
             log.info("hardware decoding with %s is not available for %s: %s", hwaccel, path, e)
     return av.open(path)
+
+
+Look = tuple[Orientation, str, Reading]  # all that a Converter needs to know about a file
+
+
+def look_of(frame: av.VideoFrame, stream, reading: Reading) -> Look:
+    sar = stream.sample_aspect_ratio
+    return Orientation(*frame_turns(frame), Fraction(sar) if sar else Fraction(1)), stream.codec_context.name, reading
+
+
+def hardware_device() -> str:
+    """The kind of hardware decoder to try on this system, or ""."""
+    from av.codec.hwaccel import hwdevices_available
+
+    have = hwdevices_available()
+    want = {"win32": ("d3d11va", "cuda"), "darwin": ("videotoolbox",)}.get(sys.platform, ("vaapi", "cuda"))
+    return next((d for d in want if d in have), "")
 
 
 class VideoReader:
@@ -85,14 +104,15 @@ class VideoReader:
         self._seekable = True
         self._indexed = self.container.format.name.startswith("mov") and len(s.index_entries) > 0
         self._gop = Fraction(2)  # how far ahead it is worth decoding on rather than seeking, when there is no index
-        self._skip_ok = True
+        # Passing over pictures that no other needs. Other decoders, AV1's for one, read the setting only once.
+        self._skip_ok = self.ctx.name in ("h264", "hevc", "mpeg2video")
         self.used = 0.0
-        self.convert: Converter | None = None
+        self.look: Look | None = None
         self._buf: deque[tuple[Fraction, av.VideoFrame]] = deque()  # by time; the last one is look-ahead
         self._it = None
         self._eof = False
         self._head = False  # the first picture in _buf is the first of the file
-        self._keep = 3
+        self._keep = self._normal = 3
         self._forward = 0  # requests in a row that moved ahead
         self._last = Fraction(-1)
         self._skip_to: int | None = None
@@ -156,6 +176,9 @@ class VideoReader:
         if self._buf and item[0] <= self._buf[-1][0]:
             return True  # a repeated time: the first picture wins
         self._buf.append(item)
+        if self._normal == 3:
+            self._normal = max(4, min(9, FORWARD_BYTES // self._bytes_each()))
+            self._keep = max(self._keep, self._normal)
         while len(self._buf) > self._keep:
             self._buf.popleft()
             self._head = False
@@ -164,7 +187,7 @@ class VideoReader:
     def _reopen(self) -> None:
         """For files that cannot seek, such as GIF."""
         self.container.close()
-        self.container = av.open(self.path)
+        self.container = av.open(split(self.path)[0])
         self.stream = video_stream(self.container)
         self.ctx = alpha_decoder(self.stream) or self.stream.codec_context
         self.ctx.thread_type = "AUTO"
@@ -197,6 +220,9 @@ class VideoReader:
                 self._reopen()
                 at_start = True
             first, key = self._to_key()
+            if key is not None and key.pts is None and not at_start:
+                self._seekable = False  # a bare stream with no times: only counting from the start is right
+                continue
             if key is None:
                 if at_start:
                     break
@@ -269,9 +295,7 @@ class VideoReader:
             back = self._buf[0][0] - t if self._buf else None
             self._forward = 0
             if back is not None and 0 < back < 3:
-                f = self._buf[-1][1]
-                size = sum(p.buffer_size for p in f.planes) or 1
-                self._keep = max(4, min(96, REVERSE_BYTES // size))
+                self._keep = max(4, min(96, REVERSE_BYTES // self._bytes_each()))
                 # Decode a stretch that ends here, so the next steps back are already waiting.
                 lead = t - self.step * (self._keep - 3)
                 old = self._buf[0][0]
@@ -279,20 +303,23 @@ class VideoReader:
                 if self._buf and self._buf[0][0] > old:  # pragma: no cover - defensive
                     self._seek(t)
             else:
-                self._keep = 3
+                self._keep = self._normal
                 pos = self._buf[-1][0] if self._buf else None
                 self._seek(t)
                 if pos is not None and pos < t and self._pull() and self._buf[0][0] < pos:
                     self._gop = max(self._gop, (t - self._buf[0][0]) * 2)  # that seek only lost time
         else:
             self._forward = self._forward + 1 if t > self._last else 0
-            if self._forward > 12 and self._keep > 3:
-                self._keep = 3
+            if self._forward > 12 and self._keep > self._normal:
+                self._keep = self._normal
                 while len(self._buf) > self._keep and self._buf[1][0] <= t:
                     self._buf.popleft()
                     self._head = False
         self._last = t
         return self._advance(t)
+
+    def _bytes_each(self) -> int:
+        return sum(p.buffer_size for p in self._buf[-1][1].planes) or 1
 
     def _advance(self, t: Fraction):
         while not self._eof and (not self._buf or self._buf[-1][0] <= t):
@@ -306,22 +333,25 @@ class VideoReader:
         else:
             begin = self._buf[i][0]
         end = self._buf[i + 1][0] if i + 1 < len(self._buf) else FOREVER
+        # The next picture in the file, which may be one that was passed over and so is not in the buffer.
+        shown = round((self._buf[i][0] + self.start) / self.tb)
+        k = bisect_right(self._pts, shown)
+        if k < len(self._pts):
+            end = min(end, Fraction(self._pts[k]) * self.tb - self.start)
         return self._buf[i][1], begin, end
 
     def frame_at(self, t: Fraction) -> av.VideoFrame | None:
         got = self.locate(t)
         return got[0] if got else None
 
-    def picture(self, t: Fraction, max_size=None):
+    def fetch(self, t: Fraction):
+        """(frame, how to show it, start, end), or None. ``how to show it`` is what ``Converter`` needs."""
         got = self.locate(t)
         if got is None:
             return None
-        f, a, b = got
-        if self.convert is None:
-            sar = self.stream.sample_aspect_ratio
-            turns, mirror = frame_turns(f)
-            self.convert = Converter(Orientation(turns, mirror, Fraction(sar) if sar else Fraction(1)), self.ctx.name, self.reading)
-        return self.convert(f, max_size), a, b
+        if self.look is None:
+            self.look = look_of(got[0], self.stream, self.reading)
+        return got[0], self.look, got[1], got[2]
 
 
 class StillReader:
@@ -340,13 +370,13 @@ class StillReader:
     def close(self) -> None:
         self._frame = None
 
-    def picture(self, t, max_size=None):
+    def fetch(self, t):
         if self._frame is None:
-            self._frame, self._convert = load_still(self.path)
-        return self._convert(self._frame, max_size), Fraction(-1), FOREVER
+            self._frame, self._look = load_still(self.path)
+        return self._frame, self._look, Fraction(-1), FOREVER
 
 
-def load_still(path: str, reading: Reading | None = None):
+def load_still(path: str, reading: Reading | None = None) -> tuple[av.VideoFrame, Look]:
     path, own = split(path)
     with av.open(path) as c:
         s = c.streams.video[0]
@@ -354,9 +384,7 @@ def load_still(path: str, reading: Reading | None = None):
         frame = next(iter(c.decode(s)), None)
         if frame is None:
             raise ValueError("no picture in this file")
-        sar = s.sample_aspect_ratio
-        turns, mirror = frame_turns(frame)
-        return frame, Converter(Orientation(turns, mirror, Fraction(sar) if sar else Fraction(1)), s.codec_context.name, reading or own)
+        return frame, look_of(frame, s, reading or own)
 
 
 class SequenceReader:
@@ -377,16 +405,16 @@ class SequenceReader:
     def close(self) -> None:
         pass
 
-    def picture(self, t, max_size=None):
+    def fetch(self, t):
         if not self.numbers:
             return None
         n = self.first + int((max(Fraction(t), Fraction(0)) + self.eps) * self.rate)
         i = max(0, bisect_right(self.numbers, n) - 1)
         have = self.numbers[i]
-        frame, convert = load_still(self.files[have], self.reading)
+        frame, look = load_still(self.files[have], self.reading)
         a = Fraction(have - self.first) / self.rate if i else Fraction(-1)
         b = Fraction(self.numbers[i + 1] - self.first) / self.rate if i + 1 < len(self.numbers) else FOREVER
-        return convert(frame, max_size), a, b
+        return frame, look, a, b
 
 
 class _Shelf:
@@ -413,7 +441,7 @@ class _Shelf:
 class MediaSource:
     """Implements engine.cpu.FrameSource. Safe to call from any thread."""
 
-    def __init__(self, cache_bytes: int = 512 * 1024 * 1024, max_open: int = 16, hwaccel: str = ""):
+    def __init__(self, cache_bytes: int = 512 * 1024 * 1024, max_open: int = 16, hwaccel: str = "", threads: int = 0):
         self._cond = threading.Condition()
         self._idle: dict[str, list] = {}
         self._open = 0
@@ -426,9 +454,13 @@ class MediaSource:
         self._bad: dict[str, float] = {}
         self._gen: dict[str, int] = {}  # bumped by forget, so a slow decode of an old file is not kept
         self._jobs: OrderedDict[tuple, deque] = OrderedDict()  # prefetch: shelf key -> times
-        self._doing: dict[tuple, Fraction] = {}
+        self._doing: dict[tuple, dict[Fraction, int]] = {}  # shelf key -> times being made, by any thread
+        self._reading: dict[str, list[Fraction]] = {}  # path -> where its busy readers are
+        self._converters: OrderedDict[tuple, list[Converter]] = OrderedDict()
+        self._fetching: set[tuple] = set()
         self._threads: list[threading.Thread] = []
         self._closed = False
+        self._decode_threads = threads  # 0 suits playback; less leaves room for it
         self.hwaccel = hwaccel  # "" | "cuda" | "d3d11va" | "videotoolbox" | "vaapi", for files opened from now on
 
     # ---- pictures
@@ -452,17 +484,29 @@ class MediaSource:
 
     def picture_u8(self, path: str, kind: str, time: Fraction, max_size: tuple[int, int] | None = None) -> np.ndarray | None:
         """Like ``picture`` with no float conversion: read-only uint8, or uint16 for sources deeper than 8 bits."""
-        key = (path, kind, max_size)
-        time = Fraction(time)
+        return self._get((path, kind, max_size), Fraction(time))
+
+    def _get(self, key: tuple, time: Fraction) -> np.ndarray | None:
         with self._cond:
             while True:
                 img = self._find(key, time)
                 if img is not None:
                     return img
-                # The prefetcher is on this very picture: waiting is quicker than decoding it twice.
-                if self._doing.get(key) != time or not self._cond.wait(5):
+                # Another thread is on this very picture: waiting is quicker than decoding it twice.
+                if not self._doing.get(key, {}).get(time) or not self._cond.wait(5):
                     break
-        return self._decode(key, time)
+            busy = self._doing.setdefault(key, {})
+            busy[time] = busy.get(time, 0) + 1
+        try:
+            return self._decode(key, time)
+        finally:
+            with self._cond:
+                busy[time] -= 1
+                if not busy[time]:
+                    del busy[time]
+                if not busy and self._doing.get(key) is busy:
+                    del self._doing[key]
+                self._cond.notify_all()
 
     def cached(self, path: str, kind: str, time: Fraction, max_size: tuple[int, int] | None = None) -> bool:
         with self._cond:
@@ -485,24 +529,33 @@ class MediaSource:
         reader = None
         try:
             reader = self._take(path, kind, time)
-            got = reader.picture(time, max_size)
+            got = reader.fetch(time)
         except ERRORS as e:
             log.info("could not read %s: %s", path, e)
             if reader is not None:
                 reader.close()
             with self._cond:
-                self._open -= reader is not None
+                if reader is not None:
+                    self._open -= 1
+                    self._left(path, time)
                 self._bad[path] = clock.monotonic() + 2  # do not hammer a missing file at 60 frames a second
             return None
-        self._give(path, kind, reader, gen)
+        # Give the reader back before the slow colour work, so the next picture can be decoded meanwhile.
+        eps = reader.eps
+        self._give(path, kind, reader, gen, time)
         if got is None:
             return None
-        img, a, b = got
+        frame, look, a, b = got
+        try:
+            img = self._convert(key, look, frame)
+        except ERRORS as e:
+            log.info("could not convert %s: %s", path, e)
+            return None
         img.setflags(write=False)
         with self._cond:
             if gen != self._gen.get(path, 0):
                 return img
-            shelf = self._shelves.setdefault(key, _Shelf(reader.eps))
+            shelf = self._shelves.setdefault(key, _Shelf(eps))
             if a in shelf.items:
                 return shelf.items[a][1]
             shelf.items[a] = (b, img)
@@ -519,17 +572,45 @@ class MediaSource:
                     del self._shelves[k]
         return img
 
+    def _convert(self, key: tuple, look, frame: av.VideoFrame) -> np.ndarray:
+        k = (key, look)
+        with self._cond:
+            pool = self._converters.get(k)
+            c = pool.pop() if pool else None
+        c = c or Converter(*look)
+        img = c(frame, key[2])
+        with self._cond:
+            self._converters.setdefault(k, []).append(c)
+            self._converters.move_to_end(k)
+            while len(self._converters) > 24:
+                self._converters.popitem(last=False)
+        return img
+
     # ---- readers
+    def _left(self, path: str, time: Fraction) -> None:
+        at = self._reading[path]
+        at.remove(time)
+        if not at:
+            del self._reading[path]
+        self._cond.notify_all()
+
     def _take(self, path: str, kind: str, time: Fraction):
         """The idle reader nearest to ``time``, or a new one when all are far off and few are open."""
         doomed = []
         with self._cond:
-            pool = self._idle.get(path)
-            if pool:
-                best = min(pool, key=lambda r: r.cost(time))
-                if best.cost(time) < 40 or len(pool) >= 3 or self._open >= self._max_open:
-                    pool.remove(best)
-                    return best
+            while True:
+                pool = self._idle.get(path)
+                best = min(pool, key=lambda r: r.cost(time)) if pool else None
+                near = best is not None and best.cost(time) < 40
+                # Frames drawn side by side want neighbouring pictures. One reader gives them all by decoding
+                # once, so wait for the one that is close by instead of opening another that starts over.
+                busy = self._reading.get(path, ())
+                if near or kind == "image" or not any(-1 < time - t < 2 for t in busy) or not self._cond.wait(5):
+                    break
+            self._reading.setdefault(path, []).append(time)
+            if best is not None and (near or len(pool) + len(busy) >= 3 or self._open >= self._max_open):
+                pool.remove(best)
+                return best
             self._open += 1
             while self._open > self._max_open:
                 spare = [(r.used, p, r) for p, rs in self._idle.items() for r in rs]
@@ -546,15 +627,17 @@ class MediaSource:
                 return StillReader(path)
             if kind.startswith("sequence"):
                 return SequenceReader(path, kind_rate(kind))
-            return VideoReader(path, self.hwaccel)
+            return VideoReader(path, self.hwaccel, self._decode_threads)
         except BaseException:
             with self._cond:
                 self._open -= 1
+                self._left(path, time)
             raise
 
-    def _give(self, path: str, kind: str, reader, gen: int) -> None:
+    def _give(self, path: str, kind: str, reader, gen: int, time: Fraction) -> None:
         reader.used = clock.monotonic()
         with self._cond:
+            self._left(path, time)
             if not self._closed and gen == self._gen.get(path, 0) and self._open <= self._max_open:
                 self._idle.setdefault(path, []).append(reader)
                 return
@@ -574,7 +657,7 @@ class MediaSource:
             if not want or self._closed:
                 return
             self._jobs[key] = want
-            if len(self._threads) < 3 and len(self._threads) < len(self._jobs) + len(self._doing):
+            if len(self._threads) < 3 and len(self._threads) < len(self._jobs) + len(self._fetching):
                 t = threading.Thread(target=self._run, name="prefetch", daemon=True)
                 self._threads.append(t)
                 t.start()
@@ -587,7 +670,7 @@ class MediaSource:
                     if self._closed:
                         return
                     # One thread for each file and size: two would fight over its place in the file.
-                    key = next((k for k in self._jobs if k not in self._doing), None)
+                    key = next((k for k in self._jobs if k not in self._fetching), None)
                     if key is not None:
                         break
                     self._cond.wait()
@@ -599,18 +682,31 @@ class MediaSource:
                     del self._jobs[key]
                 if self._find(key, time) is not None:
                     continue
-                self._doing[key] = time
+                self._fetching.add(key)
             try:
-                self._decode(key, time)
+                self._get(key, time)
             finally:
                 with self._cond:
-                    del self._doing[key]
+                    self._fetching.discard(key)
                     self._cond.notify_all()
 
     # ---- housekeeping
     def set_limit(self, cache_bytes: int) -> None:
         """Memory for decoded pictures. Takes effect with the next one."""
         self._limit = max(int(cache_bytes), 32 * 1024 * 1024)
+
+    def set_hardware(self, on: bool) -> None:
+        """Decode on the graphics card where it can. Idle files are closed so that it changes soon."""
+        want = hardware_device() if on else ""
+        with self._cond:
+            if want == self.hwaccel:
+                return
+            self.hwaccel = want
+            readers = [r for pool in self._idle.values() for r in pool]
+            self._idle.clear()
+            self._open -= len(readers)
+        for r in readers:
+            r.close()
 
     def generation(self, path: str) -> int:
         """Goes up each time ``forget`` is called for the file, for caches built on these pictures."""

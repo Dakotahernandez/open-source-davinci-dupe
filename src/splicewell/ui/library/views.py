@@ -215,7 +215,7 @@ class GridView(ItemMixin, QListView):
     def _fit(self) -> None:
         """Cards share the width evenly, so there is no ragged strip at the right."""
         room = self.viewport().width() - 1
-        n = max(1, round(room / self._wide))
+        n = max(1, round(room / self._wide + 0.2))
         w = max(72, min(room, room // n)) if room > 80 else self._wide
         if w != self.delegate.width:
             self.delegate.width = w
@@ -251,7 +251,7 @@ class TableView(ItemMixin, QTreeView):
     def setModel(self, model) -> None:
         super().setModel(model)
         h = self.header()
-        for i, w in enumerate((190, 58, 84, 52, 58, 40, 112)):
+        for i, w in enumerate((190, 58, 86, 62, 62, 50, 118)):
             h.resizeSection(i, w)
         h.setSectionResizeMode(0, QHeaderView.Interactive)
         self._named = False

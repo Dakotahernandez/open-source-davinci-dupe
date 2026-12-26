@@ -19,6 +19,7 @@ from PySide6.QtGui import QImage
 from .cache import cache_file, file_stamp, prune, write_atomic
 from .jobs import NewestFirst, ReadySignal
 from .reader import MediaSource
+from .tags import MARK
 
 HEIGHTS = (36, 54, 72, 108, 144, 216, 288, 432)
 QUEUE_LIMIT = 400
@@ -41,7 +42,7 @@ class ThumbService(ReadySignal):
     def __init__(self, source: MediaSource | None = None, workers: int = 2, memory: int = 192 * 1024 * 1024):
         super().__init__()
         # Its own readers, so thumbnails never make playback lose its place in a file.
-        self._source = source or MediaSource(cache_bytes=24 * 1024 * 1024, max_open=8)
+        self._source = source or MediaSource(cache_bytes=24 * 1024 * 1024, max_open=8, threads=2)
         self._memory = memory
         self._used = 0
         self._mem_lock = threading.Lock()
@@ -53,7 +54,10 @@ class ThumbService(ReadySignal):
         self.jobs = NewestFirst(self._work, workers, QUEUE_LIMIT, "thumbs", group=lambda k: (k[0], k[3]), batch=8)
 
     def get(self, path: str, kind: str, time: Fraction, height: int) -> QImage | None:
-        """The picture at ``time`` source seconds, exactly ``height`` pixels high, or None while it is made."""
+        """The picture at ``time`` source seconds, exactly ``height`` pixels high, or None while it is made.
+
+        ``path`` may come from ``tags.read_path``, and ``kind`` from ``sequence.reader_kind``.
+        """
         t = Fraction(0) if kind == "image" else max(Fraction(time), Fraction(0))
         b = _bucket(height)
         key = (path, t, b)
@@ -93,11 +97,14 @@ class ThumbService(ReadySignal):
 
     def invalidate(self, path: str) -> None:
         """Forget a file that changed, was relinked or came back."""
-        self.jobs.forget(lambda k: k[0] == path)
+        def mine(k: tuple) -> bool:
+            return k[0] == path or k[0].startswith(path + MARK)
+
+        self.jobs.forget(mine)
         with self._mem_lock:
-            for key in [k for k in self._images if k[0] == path]:
+            for key in [k for k in self._images if mine(k)]:
                 self._drop(key)
-            self._failed = {k for k in self._failed if k[0] != path}
+            self._failed = {k for k in self._failed if not mine(k)}
         self._source.forget(path)
 
     def _drop(self, key: tuple) -> None:
@@ -129,8 +136,8 @@ class ThumbService(ReadySignal):
                 return
             img = None
             try:
-                stamp = file_stamp(path)
-                name = f"{stamp}|{kind}|{t}|{h}"
+                real, _mark, reading = path.partition(MARK)
+                name = f"{file_stamp(real)}|{reading}|{kind}|{t}|{h}"
                 files = [cache_file("thumbs", name, s) for s in (".jpg", ".png")]
                 hit = next((f for f in files if f.exists()), None)
                 if hit:

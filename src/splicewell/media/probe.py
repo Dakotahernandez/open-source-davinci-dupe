@@ -15,6 +15,7 @@ from .convert import (
     MATRIX_NAMES,
     PRIMARIES_NAMES,
     TRANSFER_NAMES,
+    Converter,
     Orientation,
     frame_turns,
     guess_matrix,
@@ -80,6 +81,9 @@ def _video_length(c, v) -> Fraction:
             break
         if end is not None and end > start:
             return end - start
+    if not v.duration and not total:  # a bare stream with no times in it
+        with av.open(c.name) as again:
+            return sum(1 for p in again.demux(video_stream(again)) if p.size) * step
     return Fraction(v.duration) * tb if v.duration else total
 
 
@@ -119,12 +123,12 @@ def probe(path: str | Path) -> MediaItem:
 
 def _probe_image(p: Path) -> MediaItem:
     try:
-        frame, convert = load_still(os.fspath(p))
+        frame, look = load_still(os.fspath(p))
     except ValueError as e:
         raise ValueError(f"{p.name} is damaged or is not a picture.") from e
-    info = _picture_info(frame, convert.orientation, convert.codec, Fraction(24), 1)
+    info = _picture_info(frame, look[0], look[1], Fraction(24), 1)
     if info.has_alpha:  # many PNGs carry an alpha channel that is all solid
-        a = convert(frame, (256, 256))[..., 3]
+        a = Converter(*look)(frame, (256, 256))[..., 3]
         info = replace(info, has_alpha=bool(a.min() < (255 if a.dtype.itemsize == 1 else 65535)))
     return MediaItem(new_id(), p.name, os.fspath(p), "image", Fraction(0), info)
 
