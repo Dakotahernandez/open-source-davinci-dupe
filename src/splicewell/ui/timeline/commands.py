@@ -33,12 +33,15 @@ class Commands(QObject):
         self._refresh = QTimer(self)
         self._refresh.setSingleShot(True)
         self._refresh.setInterval(0)
-        self._refresh.timeout.connect(self.reg.refresh)
+        self._refresh.timeout.connect(self._refresh_now)
+        self._angles = 0  # how many cameras the multicam clip at the playhead has
         for sig in (self.session.selection_changed, ctrl.gap_changed):
             sig.connect(self._refresh.start)
         self.session.project_changed.connect(lambda _o, _n: self._refresh.start())
         self.session.timeline_changed.connect(lambda _i: self._refresh.start())
         self._register()
+        self.session.playhead_changed.connect(self._count_angles)
+        self.session.media_selection_changed.connect(self._refresh.start)
         self.session.tool_changed.connect(lambda _t: self.sync())
         ctrl.follow_changed.connect(self.sync)
         self.sync()
@@ -77,6 +80,8 @@ class Commands(QObject):
         add("edit.delete_key", "Delete and close the gap with the Delete key", c.ripple_delete, "Del", "", "delete", gone, local=True)
         r.setStatusTip("Later clips move left to fill the space")
         add("edit.close_gap", "Close gap", c.close_gap, "Alt+G", "Edit", "delete", any_)
+        add("edit.close_all_gaps", "Close all gaps", c.close_all_gaps, "", "Edit", "delete", any_)
+        add("edit.select_playhead", "Select clip at playhead", self._select_playhead, "Shift+S", "Edit", "select", any_)
         add("edit.select_all", "Select all", c.select_all, "Ctrl+A", "Edit", "select", any_, local=True)
         add("edit.select_none", "Select none", c.select_none, "Ctrl+Alt+A", "Edit", "select", gone)
         add("edit.select_forward", "Select everything after the playhead", c.select_forward, "Alt+Y", "Edit", "select", any_)
@@ -96,10 +101,24 @@ class Commands(QObject):
         add("clip.transition", "Add transition", c.add_default_transition, "Ctrl+T", "Clip", "change", any_, tip="A cross dissolve on the selected clips, or at the cut near the playhead")
         add("clip.speed", "Speed...", self.speed, "Ctrl+R", "Clip", "change", sel)
         add("clip.freeze", "Freeze frame", c.freeze_frame, "Shift+R", "Clip", "change", any_, tip="Holds the picture at the playhead for two seconds")
+        add("clip.extend", "Extend to playhead", c.extend, "E", "Clip", "cut", sel, tip="Brings the nearest edge of the selected clip to the playhead")
+        add("clip.join", "Join cuts that change nothing", c.join, "", "Clip", "cut", any_, tip="Takes out cuts whose two sides play on without a jump")
+        add("clip.swap_left", "Swap with the clip before", lambda: c.swap(-1), "Ctrl+Shift+,", "Clip", "nudge", sel)
+        add("clip.swap_right", "Swap with the clip after", lambda: c.swap(1), "Ctrl+Shift+.", "Clip", "nudge", sel)
+        late = lambda: bool(self.canvas.painter.late)  # noqa: E731
+        add("clip.resync_move", "Move back in sync", lambda: c.resync("move"), "", "Clip/Sync", "sync", late)
+        add("clip.resync_slip", "Slip back in sync", lambda: c.resync("slip"), "", "Clip/Sync", "sync", late)
         add("clip.enable", "Enable or disable", c.toggle_enabled, "D", "Clip", "state", any_)
         add("clip.link", "Link", c.link, "Ctrl+L", "Clip", "state", lambda: len(s.selected_clips()) > 1)
         add("clip.unlink", "Unlink", c.unlink, "Ctrl+Alt+L", "Clip", "state", lambda: any(x.link_id for x in s.selected_clips()))
         add("clip.compound", "New compound clip...", self.compound, "Alt+Shift+C", "Clip", "state", sel)
+        add("clip.take_apart", "Take compound clip apart", c.take_apart, "", "Clip", "state", lambda: any(x.kind == "compound" for x in s.selected_clips()))
+        many = lambda: len([m for m in map(s.project.media_item, s.media_selection) if m and m.video]) > 1  # noqa: E731
+        add("clip.multicam", "New multicam clip from the library...", self.multicam, "", "Clip/Multicam", "new", many,
+            tip="Select the recordings of every camera in the library first")
+        for n in range(1, 10):
+            add(f"clip.angle_{n}", f"Cut to angle {n}", lambda n=n: c.angle(n), str(n), "Clip/Multicam", "angles",
+                lambda n=n: n <= self._angles, local=True)
         add("clip.rename", "Rename clip...", self.rename_clip, "F2", "Clip", "state", lambda: bool(sel()))
 
         have = lambda: s.timeline is not None and bool(c.source_items())  # noqa: E731
@@ -109,6 +128,13 @@ class Commands(QObject):
             tip="Puts the source clip at the playhead over what is there")
         add("timeline.append", "Append from source", lambda: c.from_source("append"), "F12", "Timeline", "place", have,
             tip="Puts the source clip after the last clip")
+        add("timeline.top", "Place source on top", lambda: c.from_source("top"), "Shift+F12", "Timeline", "place", have,
+            tip="Puts the source clip on the first free track above, over nothing")
+        add("timeline.fit", "Fit source to in and out", lambda: c.from_source("fit"), "Shift+F10", "Timeline", "place", lambda: have() and c.range() is not None,
+            tip="Changes the speed of the source clip so that it fills the marked range")
+        add("timeline.replace", "Replace clip with source", c.replace_from_source, "Ctrl+F10", "Timeline", "place", lambda: have() and sel(),
+            tip="Keeps the effects, the grade and the length")
+        add("timeline.match_frame", "Match frame", c.match_frame, "F", "Timeline", "place", any_, tip="Opens the picture at the playhead in the source viewer")
         add("timeline.new", "New timeline...", self.new_timeline, "Ctrl+Alt+N", "Timeline", "timelines")
         add("timeline.duplicate", "Duplicate timeline", c.duplicate_timeline, "", "Timeline", "timelines", lambda: s.timeline is not None)
         add("timeline.delete", "Delete timeline", c.delete_timeline, "", "Timeline", "timelines", lambda: len(s.project.timelines) > 1)
@@ -147,6 +173,24 @@ class Commands(QObject):
         add("view.zoom_selection", "Zoom to selection", self.zoom_selection, "Alt+Z", "View", "timeline zoom", pick)
 
     # ---- state shown on buttons and menus
+    def _refresh_now(self) -> None:
+        clip = self.ctrl.multicam()
+        self._angles = len(ops.angle_names(self.session.project, clip)) if clip else 0
+        self.reg.refresh()
+
+    def _count_angles(self, _frame: int) -> None:
+        clip = self.ctrl.multicam()
+        n = len(ops.angle_names(self.session.project, clip)) if clip else 0
+        if n != self._angles:
+            self._angles = n
+            for i in range(1, 10):
+                self.reg[f"clip.angle_{i}"].setEnabled(i <= n)
+
+    def _select_playhead(self) -> None:
+        clips = self.ctrl.under_playhead(False)
+        if clips:
+            self.session.set_selection(self.ctrl.with_links({clips[0].id}))
+
     def sync(self) -> None:
         for tool, *_ in TOOLS:
             self.reg[f"tool.{tool}"].setChecked(self.session.tool == tool)
@@ -206,6 +250,19 @@ class Commands(QObject):
         name, ok = QInputDialog.getText(self.panel, "New compound clip", "Name", text=f"Compound {n}")
         if ok:
             self.ctrl.make_compound(name.strip() or f"Compound {n}")
+
+    def multicam(self) -> None:
+        from .multicam import MulticamDialog, build
+
+        p = self.session.project
+        items = [m for m in map(p.media_item, self.session.media_selection) if m and m.video]
+        if len(items) < 2:
+            return
+        names = {t.name for t in p.timelines}
+        n = next(i for i in range(1, 9999) if f"Multicam {i}" not in names)
+        d = MulticamDialog(items, f"Multicam {n}", self.panel)
+        if d.exec():
+            build(self.ctrl, items, d.name.text().strip() or f"Multicam {n}", d.way())
 
     def rename_clip(self) -> None:
         clips = self.session.selected_clips()
@@ -298,8 +355,19 @@ class Commands(QObject):
             self._colours(menu, clips[0].color_tag if clips else "", c.set_color)
             if "clip.paste_attributes" in self.reg.commands:  # from the inspector
                 menu.insertAction(self.reg["edit.duplicate"], self.reg["clip.paste_attributes"])
+            if any(x.id in self.canvas.painter.late for x in clips):
+                menu.addAction(self.reg["clip.resync_move"])
+                menu.addAction(self.reg["clip.resync_slip"])
             if h.clip is not None and h.clip.kind == "compound":
                 menu.addAction("Open compound clip", lambda: c.open_clip(h.clip))
+                menu.addAction(self.reg["clip.take_apart"])
+                names = ops.angle_names(self.session.project, h.clip) if h.clip.angle else []
+                if names:
+                    sub = menu.addMenu("Angle")
+                    for n, name in enumerate(names, 1):
+                        a = sub.addAction(name, lambda n=n: c.set_angle(n))
+                        a.setCheckable(True)
+                        a.setChecked(n == h.clip.angle)
             elif h.clip is not None and h.clip.media_id:
                 menu.addAction("Show in source viewer", lambda: c.open_clip(h.clip))
             return menu

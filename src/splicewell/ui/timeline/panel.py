@@ -221,7 +221,7 @@ class TimelinePanel(QWidget):
     # ---- placing clips
     def _match_first(self, items) -> dict | None:
         tl = self.session.timeline
-        item = next((m for m in items if m.video), None)
+        item = next((m for m in items if getattr(m, "video", None)), None)
         fields = match_fields(item, tl) if item else None
         return fields if fields and MatchDialog(item, tl, self).exec() else None
 

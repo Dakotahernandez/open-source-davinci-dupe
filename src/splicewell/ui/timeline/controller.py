@@ -286,8 +286,97 @@ class TimelineController(QObject):
         ids = {c.id for c in self.clips()}
         if ids:
             linked = self.session.linked_selection
-            if not self.edit("Nudge", lambda tl: ops.move_clips(tl, ids, d, 0, linked=linked), merge="nudge"):
+            if not self.edit("Nudge", lambda tl: ops.nudge(tl, ids, d, linked=linked), merge="nudge"):
                 self.say("The clip cannot move further that way")
+
+    def extend(self) -> None:
+        """Bring the nearest edge of each selected clip to the playhead."""
+        f, clips = self.session.playhead, self.clips()
+        done: set[str] = set()
+        todo = []
+        for c in clips:
+            if c.id not in done:
+                done |= self.with_links({c.id})
+                todo.append((c.id, "in" if abs(c.start - f) < abs(c.end - f) else "out"))
+
+        def go(tl: Timeline) -> Timeline:
+            for cid, edge in todo:
+                tl = ops.trim_to(tl, cid, edge, f, linked=self.session.linked_selection, source_len=self.session.project)
+            return tl
+
+        if todo and not self.edit("Extend to playhead", go):
+            self.say("There is no more footage to extend the clip with")
+
+    def join(self) -> None:
+        ids = {c.id for c in self.clips()} or None
+        if not self.edit("Join cuts", lambda tl: ops.join_through_edits(tl, ids)):
+            self.say("There are no cuts that can be joined. Both sides must play on from the same source")
+
+    def swap(self, step: int) -> None:
+        """Trade places with the clip before (-1) or after (1)."""
+        clips = [c for c in self.clips()]
+        first = next((c for c in clips if self.tl.find_clip(c.id)[0].kind == "video"), clips[0] if clips else None)
+        if first is None:
+            return
+        track = self.tl.find_clip(first.id)[0].clips
+        i = next(k for k, c in enumerate(track) if c.id == first.id) + step
+        if 0 <= i < len(track):
+            other = track[i].id
+            self.edit("Swap clips", lambda tl: ops.swap_clips(tl, first.id, other, linked=self.session.linked_selection))
+
+    def close_all_gaps(self) -> None:
+        if not self.edit("Close all gaps", lambda tl: ops.close_all_gaps(tl)):
+            self.say("There are no gaps that run through every track")
+
+    def out_of_sync(self) -> dict[str, int]:
+        return ops.out_of_sync(self.tl) if self.tl else {}
+
+    def resync(self, by: str) -> None:
+        late = self.out_of_sync()
+        ids = [c.id for c in self.clips() if c.id in late] or list(late)
+
+        def go(tl: Timeline) -> Timeline:
+            for i in ids:
+                tl = ops.resync(tl, i, by)
+            return tl
+
+        if not self.edit("Bring back in sync", go):
+            self.say("Every linked clip is in sync")
+
+    def take_apart(self) -> None:
+        clips = [c for c in self.clips() if c.kind == "compound"]
+        if clips:
+            old = self._ids()
+            if self.session.apply("Take compound clip apart", lambda p: ops.decompose(p, self.session.timeline_id, clips[0].id)):
+                self.session.set_selection(self._ids() - old)
+            else:
+                self.say("This compound clip cannot be taken apart, because its speed was changed")
+
+    def match_frame(self) -> None:
+        """Open the picture under the playhead in the source viewer, at the same moment."""
+        m = ops.match_frame(self.session.project, self.tl, self.session.playhead) if self.tl else None
+        if m is None:
+            self.say("There is no clip from a file at the playhead")
+            return
+        self.session.preview_media_requested.emit(m.media_id)
+        show = getattr(self.services, "show_source_time", None)
+        if show is not None:
+            show(m.media_id, m.time)
+
+    # ---- multicam
+    def multicam(self) -> Clip | None:
+        return ops.multicam_clip_at(self.tl, self.session.playhead) if self.tl else None
+
+    def angle(self, n: int) -> None:
+        c = self.multicam()
+        if c is None or not 1 <= n <= len(ops.angle_names(self.session.project, c)):
+            return
+        f = self.session.playhead
+        self.edit(f"Cut to angle {n}", lambda tl: ops.cut_to_angle(tl, f, n))
+
+    def set_angle(self, n: int) -> None:
+        ids = [c.id for c in self.clips()]
+        self.edit(f"Change to angle {n}", lambda tl: ops.set_angle(tl, ids, n))
 
     # ---- moving about
     def edit_points(self) -> list[int]:
@@ -511,17 +600,23 @@ class TimelineController(QObject):
 
     # ---- new clips
     def source_items(self) -> list:
+        """The clip open in the source viewer, else what is selected in the library."""
         p = self.session.project
-        ids = [self.source_id] if self.source_id else list(self.session.media_selection)
-        return [m for m in (p.media_item(i) for i in ids) if m]
+        opened = p.media_item(self.source_id) if self.source_id else None
+        return [opened] if opened else [m for m in map(p.media_item, self.session.media_selection) if m]
+
+    def _clips_for(self, m, tl: Timeline, at: int) -> tuple[Clip | None, Clip | None]:
+        if isinstance(m, Timeline):
+            return ops.compound_clips(self.session.project, m.id, tl, at)
+        return ops.media_clips(m, tl, at, m.mark_in, m.mark_out)
 
     def place(self, items, frame: int, mode: str = "overwrite", video=None, audio=None, label: str = "") -> int:
-        """Lay media items end to end from ``frame``. Returns the frame after the last one.
+        """Lay media items (or whole timelines) end to end from ``frame``. Returns the frame after the last one.
 
         ``video`` and ``audio`` are tracks, "new" for a track to be added, or None to leave that part out.
         """
         end = [frame]
-        fresh = self.match_first(items) if self.match_first and not self.has_clips() else None
+        fresh = self._fresh(items)
 
         def add(tl: Timeline, kind: str) -> tuple[Timeline, Track]:
             old = {t.id for t in tl.tracks}
@@ -530,24 +625,23 @@ class TimelineController(QObject):
 
         def go(tl: Timeline) -> Timeline:
             nonlocal video, audio
-            if fresh:
-                tl = replace(tl, **fresh)
+            base, tl = tl, replace(tl, **fresh)
             if video == "new":
                 tl, video = add(tl, "video")
             if audio == "new":
                 tl, audio = add(tl, "audio")
             vs, au, at = [], [], frame
             for m in items:
-                v, a = ops.media_clips(m, tl, at, m.mark_in, m.mark_out)
-                if video is not None and v is not None:
-                    vs.append(v)
-                if audio is not None and a is not None:
-                    au.append(a)
-                used = [c.end for c, t in ((v, video), (a, audio)) if c is not None and t is not None]
-                at = max(used, default=at)
+                v, a = self._clips_for(m, tl, at)
+                v, a = v if video is not None else None, a if audio is not None else None
+                if v is None or a is None:  # one part alone has nothing to be linked to
+                    v, a = v and replace(v, link_id=""), a and replace(a, link_id="")
+                vs += [v] if v else []
+                au += [a] if a else []
+                at = max((c.end for c in (v, a) if c), default=at)
             by = {t.id: c for t, c in ((video, vs), (audio, au)) if t is not None and c}
             if not by:
-                return tl
+                return base
             end[0] = at
             return (ops.insert if mode == "insert" else ops.overwrite)(tl, by, frame)
 
@@ -555,38 +649,62 @@ class TimelineController(QObject):
             return end[0]
         return frame
 
+    def _fresh(self, items) -> dict:
+        """Changes that fit an empty timeline to its first clip, when the person wants them."""
+        return (self.match_first(items) or {}) if self.match_first and not self.has_clips() else {}
+
     def from_source(self, mode: str) -> None:
-        """Insert, overwrite or append what the source viewer (or the library) shows."""
+        """Put what the source viewer (or the library) shows on the target tracks.
+
+        ``mode`` is "insert", "overwrite", "append", "top" or "fit". In and out points on the
+        timeline count, as in any three point edit.
+        """
         items = self.source_items()
         if not items:
             self.say("Open a clip in the source viewer or select one in the library first")
             return
         v, a = self.target("video"), self.target("audio")
-        tl = self.tl
+        if len(items) > 1 and mode not in ("top", "fit"):
+            self._place_many(items, mode, v, a)
+            return
+        if mode == "fit" and self.range() is None:
+            self.say("Mark an in and an out point on the timeline first")
+            return
+        item, fresh, f = items[0], self._fresh(items), self.session.playhead
+        label = {"insert": "Insert", "overwrite": "Overwrite", "append": "Append", "top": "Place on top", "fit": "Fit to fill"}[mode]
+        if self._edit_and_select(label, lambda tl: ops.edit_source(
+                replace(tl, **fresh) if fresh else tl, item, f, v.id if v else "", a.id if a else "", mode)):
+            new = self.clips()
+            if new:
+                self.session.set_playhead(max(c.end for c in new))
+        else:
+            self.say("Nothing was placed. Pick a target track that is not locked")
+
+    def _place_many(self, items, mode: str, v, a) -> None:
+        frame = self.session.playhead
         if mode == "append":
             frame = max((t.clips[-1].end for t in (v, a) if t and t.clips), default=0)
-            end = self.place(items, frame, "overwrite", v, a, "Append")
-        else:
-            frame = tl.in_point if tl.in_point is not None else self.session.playhead
-            end = self.place(items, frame, mode, v, a)
+        end = self.place(items, frame, "insert" if mode == "insert" else "overwrite", v, a, "Append" if mode == "append" else "")
         if end == frame:
             self.say("Nothing was placed. Pick a target track that is not locked")
         else:
             self.session.set_playhead(end)
 
+    def replace_from_source(self) -> None:
+        """Swap the picture and sound of the selected clip for the source, keeping effects, grade and length."""
+        items, clips = self.source_items(), self.clips() or self.under_playhead(False)
+        if not items or not clips:
+            self.say("Select a clip on the timeline and open its replacement in the source viewer")
+            return
+        first = next((c for c in clips if self.tl.find_clip(c.id)[0].kind == "video"), clips[0])
+        self.edit("Replace clip", lambda tl: ops.replace_source(tl, first.id, items[0], linked=self.session.linked_selection))
+
     def insert_media(self, media_ids, mode: str = "append") -> None:
         """For other panels: place these library items on the target tracks."""
-        keep, self.source_id = self.source_id, ""
         p = self.session.project
-        items = [m for m in (p.media_item(i) for i in media_ids) if m]
-        self.source_id = keep
+        items = [m for m in (p.media_item(i) or p.timeline(i) for i in media_ids) if m]
         if items:
-            v, a = self.target("video"), self.target("audio")
-            frame = self.session.playhead
-            if mode == "append":
-                frame = max((t.clips[-1].end for t in (v, a) if t and t.clips), default=0)
-            end = self.place(items, frame, "insert" if mode == "insert" else "overwrite", v, a, "Append" if mode == "append" else "")
-            self.session.set_playhead(end)
+            self._place_many(items, mode, self.target("video"), self.target("audio"))
 
     def add_generated(self, kind: str) -> None:
         """An adjustment clip or a subtitle at the playhead."""

@@ -17,6 +17,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
 
+from ...model import ops
 from ...model.params import Animated, evaluate
 from ...model.types import Clip, MediaItem, Project, Timeline, Track, source_time
 from ..theme import TAGS
@@ -189,6 +190,8 @@ class ClipPainter(QObject):
         self.offline.changed.connect(self.updated)
         self.project: Project | None = None
         self.tl: Timeline | None = None
+        self.late: dict[str, int] = {}  # linked clips out of step with their partner, and by how many frames
+        self._checked: Timeline | None = None
         self._media: dict[str, MediaItem] = {}
         self._media_src = None
         self._tiles: OrderedDict[tuple, tuple[tuple, set[str], QPixmap]] = OrderedDict()
@@ -218,7 +221,11 @@ class ClipPainter(QObject):
         self._stale.add(path)
         self.updated.emit()
 
-    def set_project(self, project: Project, tl: Timeline | None) -> None:
+    def set_project(self, project: Project, tl: Timeline | None, final: bool = True) -> None:
+        """``final`` is False for the previews of a drag, which skip the slower look for lost sync."""
+        if final and tl is not self._checked:
+            self._checked = tl
+            self.late = ops.out_of_sync(tl) if tl is not None else {}
         self.project, self.tl = project, tl
         if project.media is not self._media_src:
             self._media_src = project.media
@@ -262,7 +269,8 @@ class ClipPainter(QObject):
                 continue
             trans = tuple(x for x in t.transitions if x.end >= f0 and x.start <= f1)
             gone = tuple(self.is_offline(c) for c in clips) if self.offline.missing or not self._media else ()
-            sig = (clips, trans, gone, tuple(self._media.get(c.media_id) for c in clips))
+            late = tuple(self.late.get(c.id, 0) for c in clips) if self.late else ()
+            sig = (clips, trans, gone, tuple(self._media.get(c.media_id) for c in clips), late)
             key = (t.id, i, v.ppf, row.h, dpr)
             hit = self._tiles.get(key)
             fresh = hit is not None and _same(hit[0], sig)
@@ -391,6 +399,8 @@ class ClipPainter(QObject):
         text_x = x0 + 5
         p.setFont(self.small)
         badges = []
+        if c.id in self.late:
+            badges.append((f"{self.late[c.id]:+d}", "danger"))
         speed = speed_text(c)
         if speed:
             badges.append((speed, "info"))
@@ -609,7 +619,7 @@ class ClipPainter(QObject):
 def _same(a: tuple, b: tuple) -> bool:
     """Same objects, not equal ones: comparing whole clips would cost more than drawing them."""
     for x, y in zip(a, b, strict=True):
-        if len(x) != len(y) or any(i is not j for i, j in zip(x, y, strict=True)):
+        if len(x) != len(y) or any(i is not j and not isinstance(i, int) or i != j for i, j in zip(x, y, strict=True)):
             return False
     return True
 

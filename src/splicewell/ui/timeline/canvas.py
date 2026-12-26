@@ -23,6 +23,7 @@ from .view import clamp_height, clips_between
 
 RULER = 36
 MEDIA_MIME = "application/x-splicewell-media"
+PARTS_MIME = "application/x-splicewell-media-parts"  # b"video" or b"audio": only that part of the media
 EFFECT_MIME = "application/x-splicewell-effect"
 Mod = Qt.KeyboardModifier
 SCROLL_ZONE = 26
@@ -92,7 +93,7 @@ class TimelineCanvas(QWidget):
         self.view.set_timeline(tl)
         if self.gesture is not None:
             self.view.y = y  # rows must not jump under the hand
-        self.painter.set_project(self.session.project, tl)
+        self.painter.set_project(self.session.project, tl, final=self.gesture is None)
         self.view.changed.emit()
 
     def resizeEvent(self, e) -> None:
@@ -745,8 +746,10 @@ class TimelineCanvas(QWidget):
         try:
             if mime.hasFormat(MEDIA_MIME):
                 ids = json.loads(bytes(mime.data(MEDIA_MIME)).decode())
-                items = [m for m in (self.session.project.media_item(i) for i in ids) if m]
-                return {"kind": "media", "items": items} if items else None
+                p, here = self.session.project, self.session.timeline_id
+                items = [m for m in (p.media_item(i) or (p.timeline(i) if i != here else None) for i in ids) if m]
+                part = bytes(mime.data(PARTS_MIME)).decode() if mime.hasFormat(PARTS_MIME) else ""
+                return {"kind": "media", "items": items, "part": part} if items else None
             if mime.hasFormat(EFFECT_MIME):
                 d = json.loads(bytes(mime.data(EFFECT_MIME)).decode())
                 return {"kind": "effect", "type": d["type"]}
@@ -795,7 +798,7 @@ class TimelineCanvas(QWidget):
         clips = []  # (has picture, has sound, length)
         at = 0
         for m in d.get("items", ()):
-            vc, ac = ops.media_clips(m, tl, 0, m.mark_in, m.mark_out)
+            vc, ac = self.ctrl._clips_for(m, tl, 0)
             n = max((c.duration for c in (vc, ac) if c), default=0)
             clips.append((vc is not None, ac is not None, at, n))
             at += n
@@ -809,7 +812,8 @@ class TimelineCanvas(QWidget):
             start = best
             d["snap"] = best if best in pts else best + at
         start = max(0, start)
-        any_v, any_a = any(c[0] for c in clips), any(c[1] for c in clips)
+        any_v = any(c[0] for c in clips) and d.get("part") != "audio"
+        any_a = any(c[1] for c in clips) and d.get("part") != "video"
         vt, at_ = self._drop_tracks(row, zone, any_v, any_a)
         d.update(frame=start, video=vt, audio=at_)
         ok = False

@@ -561,3 +561,88 @@ def test_no_shortcut_is_taken_twice(qtbot, caplog):
     ours = [r.getMessage() for r in caplog.records if "is already used by" in r.getMessage()]
     assert not [m for m in ours if any(x in m for x in ("clip.", "timeline.", "mark.", "tool.", "edit."))], ours
     w.close()
+
+
+def test_source_edits_with_marks(d):
+    d.s.preview_media_requested.emit("m1")
+    d.s.edit_timeline("x", lambda tl: ops.set_range(tl, 48, 60))
+    d.do("timeline.overwrite")
+    assert (48, 60) in d.spans() and d.clips()[1].name == "m1.mp4" and len(d.clips()) == 4
+    d.do("timeline.fit")
+    c = next(c for c in d.clips() if c.start == 48)
+    assert c.duration == 12 and c.speed == 20
+    d.do("mark.clear")
+    d.s.set_playhead(0)
+    d.do("timeline.top")
+    assert d.spans(i=1) == [(0, 240)]
+
+
+def test_replace_match_extend_join_and_swap(d):
+    d.do("tool.select")
+    d.click(d.at(60))
+    d.s.preview_media_requested.emit("m2")
+    d.do("timeline.replace")
+    assert d.clips()[1].media_id == "m2" and d.spans()[1] == (48, 96)
+    d.do("clip.swap_right")
+    assert [c.media_id for c in d.clips()] == ["m0", "m2", "m2"]
+    d.s.set_playhead(20)
+    got = []
+    d.s.preview_media_requested.connect(got.append)
+    d.do("timeline.match_frame")
+    assert got == ["m0"]
+    d.do("edit.select_none")
+    d.do("clip.split")
+    assert len(d.clips()) == 4
+    d.do("clip.join")
+    assert len(d.clips()) == 3
+    d.s.set_playhead(150)
+    d.click(d.at(110))
+    d.do("clip.extend")
+    assert d.spans()[-1] == (96, 150) == d.spans("audio")[-1]
+
+
+def test_lost_sync_is_shown_and_repaired(d):
+    d.do("timeline.linked")
+    d.drag(d.at(110, "audio"), d.at(130, "audio"))
+    late = d.w.painter.late
+    assert list(late.values()) == [20]
+    d.w.grab()
+    d.do("clip.resync_move")
+    assert d.spans("audio")[-1] == (96, 144) and not d.w.painter.late
+
+
+def test_multicam_is_made_and_cut_with_number_keys(d):
+    from splicewell.ui.timeline.multicam import MulticamDialog, place
+
+    items = list(d.s.project.media)
+    box = MulticamDialog(items, "Cameras")
+    assert box.way() == "sound" and not box.ways["timecode"].isEnabled()
+    d.s.set_playhead(200)
+    place(d.w.ctrl, items, [Fraction(0), Fraction(1), Fraction(2)], "Cameras")
+    c = d.clips()[-1]
+    assert c.kind == "compound" and c.angle == 1 and c.start == 200
+    d.w.activateWindow()
+    d.c.setFocus()
+    d.s.set_playhead(250)
+    _key(d, Qt.Key.Key_2)
+    assert [(c.start, c.angle) for c in d.clips()[-2:]] == [(200, 1), (250, 2)]
+    _key(d, Qt.Key.Key_7)
+    assert d.clips()[-1].angle == 2, "there are only three cameras"
+
+
+def test_drop_a_timeline_and_one_part_only(d):
+    from splicewell.model import new_timeline
+    from splicewell.ui.timeline.canvas import PARTS_MIME
+
+    inner = replace(new_timeline("Inner"), tracks=d.tl.tracks)
+    d.s.apply("x", lambda p: p.with_timeline(inner))
+    mime = QMimeData()
+    mime.setData(MEDIA_MIME, json.dumps([inner.id]).encode())
+    _drop(d, mime, d.at(160))
+    assert d.clips()[-1].kind == "compound" and d.clips()[-1].duration == 144
+    mime = QMimeData()
+    mime.setData(MEDIA_MIME, json.dumps(["m0"]).encode())
+    mime.setData(PARTS_MIME, b"audio")
+    n = len(d.clips())
+    _drop(d, mime, d.at(320))
+    assert len(d.clips()) == n and d.clips("audio")[-1].media_id == "m0" and not d.clips("audio")[-1].link_id
