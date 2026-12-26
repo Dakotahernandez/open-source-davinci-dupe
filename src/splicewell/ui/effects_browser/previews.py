@@ -33,6 +33,7 @@ DEMO: dict[str, dict[str, Any]] = {
     "color.exposure": {"stops": 0.7},
     "color.gamma": {"gamma": 1.7},
     "color.cdl": {"saturation": 1.9},
+    "distort.corner_pin": {"tl": (0.14, 0.06), "tr": (0.95, 0.18), "br": (0.84, 0.93), "bl": (0.05, 0.8)},
 }
 
 
