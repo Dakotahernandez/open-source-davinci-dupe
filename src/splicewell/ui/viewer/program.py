@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QPushButton,
     QSlider,
     QToolButton,
     QVBoxLayout,
@@ -20,6 +21,8 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from ...effects.registry import resolve
+from ...effects.titles import frames_at_rest
 from ...engine.plan import plan_frame
 from ...model.timecode import format_tc
 from ...playback.frames import render_u8
@@ -89,6 +92,13 @@ class ProgramViewer(QWidget):
         ov = services.overlays
         self.view = PictureView(ov)
         self.view.setAccessibleName("Program picture")
+        self.rest = QPushButton(self.view)  # over the picture while the selected title is still coming in
+        self.rest.setFocusPolicy(Qt.NoFocus)
+        self.rest.setCursor(Qt.PointingHandCursor)
+        self.rest.setToolTip("Moves the playhead to where the whole title is in place")
+        self.rest.clicked.connect(self._to_rest)
+        self.rest.hide()
+        self.view.installEventFilter(self)
         self.meters = Meters(Meter(self.player, services.mixer))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 2, 4, 4)
@@ -114,12 +124,17 @@ class ProgramViewer(QWidget):
         self.view.zoom_changed.connect(lambda _z: self._labels())
         self.view.view_resized.connect(lambda _w, _h: self._sizes())
         self.view.clicked.connect(self._click)
+        self.view.double_clicked.connect(self._edit_title)
         ov.mode_changed.connect(self._mode)
         ov.changed.connect(self._tools)
         session.project_changed.connect(lambda _o, _n: self._timeline())
         session.timeline_changed.connect(lambda _t: self._timeline())
         session.playhead_changed.connect(lambda _f: ov.update() if not p.playing else None)
         session.selection_changed.connect(ov.update)
+        for sig in (session.playhead_changed, session.selection_changed, session.project_changed, p.state_changed):
+            sig.connect(self._rest_soon)
+        self._rest = QTimer(self, singleShot=True, interval=60)
+        self._rest.timeout.connect(self._show_rest)
         self._saved.connect(self._still_saved)
         QGuiApplication.instance().applicationStateChanged.connect(self._back)
         self._seen = None
@@ -280,7 +295,9 @@ class ProgramViewer(QWidget):
             self.tc.setup(tl.fps, tl.drop_frame, tl.start_timecode)
             self._labels()
         self.length.setText(format_tc(tl.duration, tl.fps, tl.drop_frame))
-        self.view.message = "" if tl.duration else "Drag clips from the library to the timeline to start"
+        self.view.message = "" if tl.duration else (
+            "Drag clips from the library to the timeline" if self.session.project.media else
+            "Start by adding your files to the library. Drop them there, or use Import media in the File menu.")
         self.services.overlays.update()
 
     def _state(self, playing: bool) -> None:
@@ -288,6 +305,40 @@ class ProgramViewer(QWidget):
         self.meters.run(playing)
         self.services.overlays.enabled = not playing
         self.services.overlays.update()
+
+    # ---- a title that is still coming in
+    def _title_moving(self) -> tuple[str, int] | None:
+        """(what it does, the nearest frame where it stands still) for a selected title at the playhead that is on its way in or out."""
+        tl, f = self.session.timeline, self.session.playhead
+        c = next((c for c in self.session.selected_clips() if c.kind == "title" and c.start <= f < c.end), None)
+        if tl is None or c is None or c.generator is None:
+            return None
+        a, b = frames_at_rest(resolve(c.generator, f - c.start), float(tl.fps), c.duration)
+        if a <= f - c.start < b:
+            return None
+        return ("in", c.start + a) if f - c.start < a else ("out", c.start + b - 1)
+
+    def _rest_soon(self, *_a) -> None:
+        if not self._rest.isActive():
+            self._rest.start()
+
+    def _show_rest(self) -> None:
+        now = None if self.player.playing or not self.services.overlays.enabled else self._title_moving()
+        if now:
+            self.rest.setText("This title is still coming in. Show it in place" if now[0] == "in" else "This title is leaving. Show it in place")
+            self.rest.adjustSize()
+            self.rest.move((self.view.width() - self.rest.width()) // 2, self.view.height() - self.rest.height() - 14)
+        self.rest.setVisible(now is not None)
+
+    def _to_rest(self) -> None:
+        now = self._title_moving()
+        if now:
+            self.player.seek(now[1])
+
+    def eventFilter(self, o, e) -> bool:
+        if o is self.view and e.type() == QEvent.Resize and self.rest.isVisible():
+            self._rest_soon()
+        return False
 
     def _drops(self, n: int) -> None:
         self.drop_label.setText(f"{n} dropped" if n else "")
@@ -342,6 +393,12 @@ class ProgramViewer(QWidget):
         if c and c.link_id and self.session.linked_selection:
             ids |= {o.id for t in tl.tracks for o in t.clips if o.link_id == c.link_id}
         self.session.set_selection(ids)
+
+    def _edit_title(self) -> None:
+        """A double click on a title: its first click selected it."""
+        c = next((c for c in self.session.selected_clips() if c.kind == "title"), None)
+        if c is not None and not self.player.playing:
+            self.services.edit_title(c.id)
 
     def _toggle_wipe(self) -> None:
         on = not self.player.compare

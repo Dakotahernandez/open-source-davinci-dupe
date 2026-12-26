@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from fractions import Fraction
+from math import floor
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QDrag, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
@@ -257,6 +258,7 @@ class SourceViewer(QWidget):
         use_settings(services)
         p.proxies = services.player.proxies
         services.source_player = p
+        services.show_source_time = self.show_time
         self.media_id = ""
         self._places: dict[str, int] = {}
         waves = getattr(services, "waves", None)
@@ -365,6 +367,13 @@ class SourceViewer(QWidget):
             if self.window().isVisible():
                 self.view.setFocus()
         self._focus(None, QApplication.focusWidget())
+
+    def show_time(self, media_id: str, time: Fraction) -> None:
+        """Open an item at a moment of it, in source seconds."""
+        self.open(media_id)
+        tl = self.player.timeline
+        if self.media_id and tl:
+            self.player.seek(min(max(floor(time * tl.fps + Fraction(1, 100)), 0), max(self.player.duration - 1, 0)))
 
     def _load(self) -> None:
         it = self.item

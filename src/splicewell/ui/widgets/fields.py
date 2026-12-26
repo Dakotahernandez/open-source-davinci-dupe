@@ -158,6 +158,12 @@ class BoolField(QWidget):
 class _Lines(QPlainTextEdit):
     left = Signal()
 
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Escape:
+            self.clearFocus()
+        else:
+            super().keyPressEvent(e)
+
     def focusOutEvent(self, e) -> None:
         super().focusOutEvent(e)
         self.left.emit()

@@ -189,6 +189,14 @@ class View(QObject):
         self.set_y(y)
         self.changed.emit()
 
+    def reveal_rows(self, rows: list[Row]) -> None:
+        """Scroll up or down when not one of ``rows`` is in sight as a whole."""
+        if not rows or any(r.y >= self.y and r.bottom <= self.y + self.height for r in rows):
+            return
+        r = rows[0]
+        self.set_y(r.y - 4 if r.y < self.y else r.bottom - self.height + 4)
+        self.changed.emit()
+
     def ry(self, row: Row) -> float:
         return row.y - self.y
 

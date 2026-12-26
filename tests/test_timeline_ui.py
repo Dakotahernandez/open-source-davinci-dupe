@@ -745,3 +745,70 @@ def test_files_dropped_from_the_desktop_are_imported_and_placed(qtbot, clips):
     assert [m.name for m in s.project.media] == ["a.mp4", "b.mp4"]
     s.mark_saved("")
     w.close()
+
+
+def test_music_dropped_with_pictures_goes_under_them(d):
+    music = MediaItem("song", "song.wav", "/nowhere/song.wav", "audio", Fraction(60), None, AudioInfo(44100, 2))
+    d.s.add_media([music])
+    ids = ["song", "m0", "m1"]
+    mime = QMimeData()
+    mime.setData(MEDIA_MIME, json.dumps(ids).encode())
+    before = d.spans()
+
+    def drop(pos, mods=NONE):
+        d.c.dragEnterEvent(QDragEnterEvent(pos.toPoint(), Qt.DropAction.CopyAction, mime, L, mods))
+        d.c.dropEvent(QDropEvent(pos, Qt.DropAction.CopyAction, mime, L, mods))
+
+    drop(d.at(200))
+    assert d.spans()[len(before):] == [(200, 440), (440, 680)], "no gap where the music was"
+    assert d.spans("audio", 0)[-2:] == [(200, 440), (440, 680)]
+    assert d.spans("audio", 1) == [(200, 1640)]
+    d.do("edit.undo")
+    drop(d.at(0), CTRL)
+    assert d.spans()[:3] == [(0, 240), (240, 480), (480, 528)], "later clips make room for the pictures, not for the music"
+    assert d.spans("audio", 1) == [(0, 1440)]
+    d.do("edit.undo")
+    drop(d.at(200, "audio"))
+    assert d.spans("audio", 0)[-1][1] == 200 + 1440 + 240 + 240, "on a sound track they still go one after another"
+
+
+def test_music_gets_a_new_track_when_the_lower_ones_are_taken(d):
+    music = MediaItem("song", "song.wav", "/nowhere/song.wav", "audio", Fraction(60), None, AudioInfo(44100, 2))
+    d.s.add_media([music])
+    vs, aus = d.tl.video_tracks(), d.tl.audio_tracks()
+    d.w.ctrl.place([music], 0, "overwrite", None, aus[1])
+    d.w.ctrl.place([d.s.project.media_item("m0"), music], 300, "overwrite", vs[0], aus[0])
+    assert d.spans("audio", 1) == [(0, 1440)] and d.spans("audio", 2) == [(300, 1740)]
+
+
+def test_first_clip_is_shown_whole(qtbot):
+    p = replace(new_project(), media=(item("long", 600),))
+    d = Driver(qtbot, p)
+    d.w._fitted = True
+    d.w.ctrl.place(p.media, 0, "overwrite", d.tl.video_tracks()[0], d.tl.audio_tracks()[0])
+    qtbot.waitUntil(lambda: 0 < d.v.fx(d.tl.duration) <= d.v.width)
+
+
+def test_a_clip_placed_on_a_hidden_row_scrolls_into_sight(d):
+    for _ in range(8):
+        d.w.ctrl.add_track("video")
+    top = d.tl.video_tracks()[-1]
+    d.v.scroll_y(d.v.bottom())
+    c = Clip(new_id(), "generator", "x", 0, 50)
+    d.s.edit_timeline("x", lambda tl: ops.overwrite(tl, {top.id: [c]}, 0))
+    d.s.set_selection({c.id})
+    r = d.v.row_of(top.id)
+    assert d.v.y <= r.y and r.bottom <= d.v.y + d.v.height
+
+
+def test_match_frame_prefers_the_selected_picture(d):
+    v = d.tl.video_tracks()
+    d.w.ctrl.place([d.s.project.media_item("m2")], 0, "overwrite", v[1], None)
+    seen = []
+    d.s.preview_media_requested.connect(seen.append)
+    d.s.set_playhead(10)
+    d.s.set_selection(())
+    d.w.ctrl.match_frame()
+    d.s.set_selection({d.clips()[0].id})
+    d.w.ctrl.match_frame()
+    assert seen == ["m2", "m0"]

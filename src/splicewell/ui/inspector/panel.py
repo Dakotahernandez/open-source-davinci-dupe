@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QSizePolicy,
     QStackedWidget,
     QTabBar,
@@ -256,6 +257,14 @@ class InspectorPanel(QWidget):
         ids = [self.tabs.tabData(i) for i in range(self.tabs.count())]
         if tab in ids:
             self.tabs.setCurrentIndex(ids.index(tab))
+
+    def edit_text(self) -> None:
+        """Put the cursor in the text of the selected title, with the text selected so that typing replaces it."""
+        self.show_tab("title")
+        field = next((e for e in self.stack.currentWidget().findChildren(QPlainTextEdit) if e.isEnabled() and not e.isHidden()), None)
+        if field is not None:
+            field.setFocus()
+            field.selectAll()
 
     @property
     def tab(self) -> str:

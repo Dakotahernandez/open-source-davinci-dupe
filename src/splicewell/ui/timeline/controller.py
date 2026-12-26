@@ -370,7 +370,10 @@ class TimelineController(QObject):
 
     def match_frame(self) -> None:
         """Open the picture under the playhead in the source viewer, at the same moment."""
-        m = ops.match_frame(self.session.project, self.tl, self.session.playhead) if self.tl else None
+        tl, f = self.tl, self.session.playhead
+        chosen = [t.id for t in tl.tracks for c in t.clips if c.id in self.selection and c.start <= f < c.end and t.kind == "video"] if tl else []
+        find = lambda track: ops.match_frame(self.session.project, tl, f, track)  # noqa: E731
+        m = (find(chosen[-1]) if chosen else None) or (find(None) if tl else None)
         if m is None:
             self.say("There is no clip from a file at the playhead")
             return
@@ -632,8 +635,11 @@ class TimelineController(QObject):
         """Lay media items (or whole timelines) end to end from ``frame``. Returns the frame after the last one.
 
         ``video`` and ``audio`` are tracks, "new" for a track to be added, or None to leave that part out.
+        Sound without a picture that comes along with pictures, such as music, goes under them from ``frame``
+        on a sound track of its own.
         """
         end = [frame]
+        beds = self.beds(items, video, audio)
         fresh = self._fresh(items)
 
         def add(tl: Timeline, kind: str) -> tuple[Timeline, Track]:
@@ -649,7 +655,7 @@ class TimelineController(QObject):
             if audio == "new":
                 tl, audio = add(tl, "audio")
             vs, au, at = [], [], frame
-            for m in items:
+            for m in (m for i, m in enumerate(items) if i not in beds):
                 v, a = self._clips_for(m, tl, at)
                 v, a = v if video is not None else None, a if audio is not None else None
                 if v is None or a is None:  # one part alone has nothing to be linked to
@@ -661,11 +667,36 @@ class TimelineController(QObject):
             if not by:
                 return base
             end[0] = at
-            return (ops.insert if mode == "insert" else ops.overwrite)(tl, by, frame)
+            tl = (ops.insert if mode == "insert" else ops.overwrite)(tl, by, frame)
+            under, to = [], frame
+            for i in sorted(beds):
+                a = self._clips_for(items[i], tl, to)[1]
+                under.append(a)
+                to = a.end
+            if under:  # after the insert, so that long music does not push the later clips away
+                home = self.bed_track(tl, audio, frame, to)
+                if home is None:
+                    tl, home = add(tl, "audio")
+                tl = ops.overwrite(tl, {home.id: under}, frame)
+            return tl
 
         if self._edit_and_select(label or ("Insert" if mode == "insert" else "Overwrite"), go):
             return end[0]
         return frame
+
+    def beds(self, items, video, audio) -> set[int]:
+        """Which items lie under the others instead of between them: those with only sound, next to some with a picture."""
+        if video is None or audio is None or self.tl is None:
+            return set()
+        kinds = [tuple(c is not None for c in self._clips_for(m, self.tl, 0)) for m in items]
+        return {i for i, k in enumerate(kinds) if k == (False, True)} if any(v for v, _a in kinds) else set()
+
+    @staticmethod
+    def bed_track(tl: Timeline, audio, f0: int, f1: int) -> Track | None:
+        """The first open sound track below ``audio`` with nothing from ``f0`` to ``f1``. None when one has to be added."""
+        tracks = tl.audio_tracks()
+        i = next((k for k, t in enumerate(tracks) if isinstance(audio, Track) and t.id == audio.id), len(tracks) - 1)
+        return next((t for t in tracks[i + 1:] if not t.locked and not any(c.start < f1 and c.end > f0 for c in t.clips)), None)
 
     def _fresh(self, items) -> dict:
         """Changes that fit an empty timeline to its first clip, when the person wants them."""
@@ -767,11 +798,13 @@ class TimelineController(QObject):
                 self.session.set_selection(self._ids() - old)
 
     def open_clip(self, clip: Clip) -> None:
-        """What a double click does: step into a compound clip, or show the source."""
+        """What a double click does: step into a compound clip, type a title's text, or show the source."""
         if clip.kind == "compound" and self.session.project.timeline(clip.timeline_id):
             self.session.set_timeline(clip.timeline_id)
         elif clip.media_id:
             self.session.preview_media_requested.emit(clip.media_id)
+        elif clip.kind == "title":
+            self.services.edit_title(clip.id)
 
     # ---- tracks
     def track_update(self, track_id: str, label: str, merge: str | None = None, **fields) -> None:

@@ -95,6 +95,9 @@ class Services:
         """
         log.info("notice: %s", text)
 
+    def edit_title(self, clip_id: str) -> None:
+        """Select a title and put the cursor in its text. The window replaces this."""
+
     def close(self) -> None:
         self.jobs.close()
         for part in (self.exports, self.player, self.renderer, self.proxies, self.thumbs, self.waves, self.media):

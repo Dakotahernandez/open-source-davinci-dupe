@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QGridLayout,
     QHBoxLayout,
@@ -70,6 +71,7 @@ class MainWindow(QMainWindow):
 
         self.notices = Notices(self)
         self.services.notify = self.notices.show_notice
+        self.services.edit_title = self._edit_title
         self.services.jobs.job_failed.connect(lambda j: self.services.notify(f"{j.title} failed: {j.error}", "error"))
         self.documents = self.services.documents = Documents(self.session, self.services, self)
         self.services.actions.overrides = self.settings["keys"]
@@ -99,6 +101,8 @@ class MainWindow(QMainWindow):
         s.status.connect(self.show_status)
         s.page_requested.connect(self.show_page)
         s.preview_media_requested.connect(self._preview)
+        s.playhead_changed.connect(lambda _f: self._show_result())
+        self.services.player.state_changed.connect(lambda on: on and self._show_result(True))
         s.dirty_changed.connect(lambda _d: self._title())
         s.project_opened.connect(self._title)
         s.project_opened.connect(self._report_missing)
@@ -416,12 +420,31 @@ class MainWindow(QMainWindow):
         if fresh and self.panels.get("source") is not None:
             self.panels["source"].open(media_id)  # it was not there to hear the request
 
+    def _edit_title(self, clip_id: str) -> None:
+        self.session.set_selection({clip_id})
+        self.show_panel("inspector")
+        panel = self.panels.get("inspector")
+        if panel is not None:
+            panel.edit_text()
+
+    def _show_result(self, playing: bool = False) -> None:
+        """Bring the viewer in front of the source viewer when the person plays or scrubs the timeline."""
+        if (self.page, "source") not in self._slots or (self.page, "viewer") not in self._slots:
+            return
+        layout, tabs = self._slots[self.page, "source"]
+        if tabs.currentWidget() is not layout.parentWidget() or self.services.source_focused:
+            return
+        timeline, now = self.panels.get("timeline"), QApplication.focusWidget()
+        if playing or (timeline is not None and now is not None and timeline.isAncestorOf(now)):
+            tabs.setCurrentWidget(self._slots[self.page, "viewer"][0].parentWidget())
+
     # ---- layout
     def _layout_of(self, page_id: str) -> dict:
         outer = self._outer[page_id]
         rows = [outer.widget(i) for i in range(outer.count())]
         return {"heights": outer.sizes(), "widths": [r.sizes() for r in rows],
-                "tabs": [[r.widget(k).currentIndex() for k in range(r.count())] for r in rows]}
+                "front": [pid for (pg, pid), (layout, tabs) in self._slots.items()
+                          if pg == page_id and pid != "source" and tabs.currentWidget() is layout.parentWidget()]}  # the source viewer starts empty
 
     def _set_layout(self, page_id: str, d: dict) -> None:
         outer = self._outer[page_id]
@@ -430,11 +453,12 @@ class MainWindow(QMainWindow):
             if [len(x) for x in d["widths"]] != [r.count() for r in rows] or len(d["heights"]) != len(rows):
                 return  # saved by a version with other panels
             outer.setSizes(d["heights"])
-            for r, widths, tabs in zip(rows, d["widths"], d["tabs"], strict=True):
+            for r, widths in zip(rows, d["widths"], strict=True):
                 r.setSizes(widths)
-                for k, t in enumerate(tabs):
-                    if 0 <= t < r.widget(k).count():
-                        r.widget(k).setCurrentIndex(t)
+            for pid in d.get("front", ()):  # by name, so that a new panel does not bring the wrong one forward
+                if (page_id, pid) in self._slots:
+                    layout, tabs = self._slots[page_id, pid]
+                    tabs.setCurrentWidget(layout.parentWidget())
         except (KeyError, TypeError, ValueError):
             log.info("saved layout of %s not used", page_id)
 

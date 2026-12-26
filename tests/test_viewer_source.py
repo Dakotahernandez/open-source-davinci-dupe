@@ -222,3 +222,11 @@ def test_insert_in_the_middle_of_a_clip_goes_to_the_end_of_the_new_one(ui, qtbot
     w.place("insert")
     assert s.playhead == 16
     assert {c.media_id for c in s.selected_clips()} == {m.id} and len(s.selected_clips()) == 2
+
+
+def test_match_frame_opens_the_exact_frame(ui, qtbot):
+    s, sv, w, _v = ui
+    b = s.project.media[1]
+    for n in (0, 7, 47):
+        sv.show_source_time(b.id, Fraction(n) / w.player.timeline.fps if w.player.timeline else Fraction(n, 24))
+        assert w.media_id == b.id and w.player.position == n

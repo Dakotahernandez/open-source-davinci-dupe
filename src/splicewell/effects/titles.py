@@ -94,13 +94,27 @@ class Phase:
         return clamp(min(clamp((t - start) / max(end - start, 1e-6)) for t in (self.a, self.b)))
 
 
+def _entry_and_exit(p: dict[str, Any], fps: float, dur: int) -> tuple[float, float]:
+    """Frames a title takes to come in and to leave."""
+    n_in, n_out = max(p.get("in_time", 0.0), 0.0) * fps, max(p.get("out_time", 0.0), 0.0) * fps
+    if n_in + n_out > dur:
+        n_in, n_out = n_in * dur / (n_in + n_out), n_out * dur / (n_in + n_out)
+    return n_in, n_out
+
+
+def frames_at_rest(p: dict[str, Any], fps: float, duration: int) -> tuple[int, int]:
+    """The first frame of a title that has come in, and the first one that leaves again."""
+    n_in, n_out = _entry_and_exit(p, fps, duration)
+    a = math.ceil(n_in) if n_in >= 0.5 else 0
+    b = math.ceil(duration - n_out) if n_out >= 0.5 else duration
+    return min(a, duration - 1), max(b, min(a, duration - 1) + 1)
+
+
 def phase(p: dict[str, Any], ctx) -> Phase:
     fps = float(ctx.fps)
     dur = max(int(ctx.duration), 1)
     f = min(max(float(ctx.frame), 0.0), dur - 1)
-    n_in, n_out = max(p.get("in_time", 0.0), 0.0) * fps, max(p.get("out_time", 0.0), 0.0) * fps
-    if n_in + n_out > dur:
-        n_in, n_out = n_in * dur / (n_in + n_out), n_out * dur / (n_in + n_out)
+    n_in, n_out = _entry_and_exit(p, fps, dur)
     a = clamp((f + 1) / (n_in + 1)) if n_in >= 0.5 and f < n_in else 1.0
     b = clamp((dur - f) / (n_out + 1)) if n_out >= 0.5 and f >= dur - n_out else 1.0
     return Phase(a, b, EASES.get(p.get("ease", "smooth"), EASES["smooth"]), f / fps, dur / fps, f, dur)

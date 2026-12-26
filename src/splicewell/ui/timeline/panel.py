@@ -196,6 +196,9 @@ class TimelinePanel(QWidget):
 
     def _project(self, old, new) -> None:
         a, b = old.timelines, new.timelines
+        was, now = old.timeline(self.session.timeline_id), self.session.timeline
+        if was and now and was is not now and not was.duration and now.duration and self._fitted:
+            QTimer.singleShot(0, self.commands.fit)  # the first clip: show all of it
         if a is not b and [(t.id, t.name) for t in a] != [(t.id, t.name) for t in b]:
             self._names()
 

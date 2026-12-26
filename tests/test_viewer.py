@@ -297,3 +297,23 @@ def test_opening_a_project_goes_back_to_the_start(ui):
     assert w.tc.text().endswith("01:06")
     s.open_project(new_project())
     assert sv.player.position == 0 and w.tc.text() == "01:00:00:00" and w.view.message
+
+
+def test_a_title_coming_in_offers_to_show_it_in_place(ui, qtbot):
+    s, sv, w = ui()
+    c = s.timeline.video_tracks()[0].clips[0]
+    t = replace(c, id=new_id(), kind="title", generator=EffectInstance("title.text", {"in_time": 1.0, "out_time": 1.0}))
+    s.edit_timeline("x", lambda tl: replace_track(tl, replace(tl.tracks[0], clips=(t,))))
+    s.set_selection({t.id})
+    qtbot.waitUntil(lambda: w.rest.isVisible())
+    QTest.mouseClick(w.rest, Qt.LeftButton)
+    assert s.playhead == 24
+    qtbot.waitUntil(lambda: not w.rest.isVisible())
+    s.set_playhead(98)
+    qtbot.waitUntil(lambda: w.rest.isVisible())
+    w.rest.click()
+    assert s.playhead == 75
+    s.set_playhead(3)
+    s.set_selection(())
+    qtbot.wait(100)
+    assert not w.rest.isVisible(), "only for a title that is being worked on"

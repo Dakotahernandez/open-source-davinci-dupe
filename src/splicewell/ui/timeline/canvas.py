@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QFont, QFontMetricsF, QGuiApplication, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QLineEdit, QToolTip, QWidget
 
 from ...model import ops
@@ -65,6 +65,7 @@ class TimelineCanvas(QWidget):
         s.timeline_changed.connect(lambda _i: self.reload())
         s.selection_changed.connect(self.update)
         s.selection_changed.connect(self._describe)
+        s.selection_changed.connect(self._reveal_selected)
         s.playhead_changed.connect(self._playhead_moved)
         s.tool_changed.connect(lambda _t: self._refresh_hover())
         self.view.changed.connect(self.update)
@@ -99,6 +100,12 @@ class TimelineCanvas(QWidget):
 
     def resizeEvent(self, e) -> None:
         self.view.resize(self.width(), max(1, self.height() - RULER))
+
+    def _reveal_selected(self) -> None:
+        """A clip that a command just placed or picked may be on a track out of sight. Clicks are left alone."""
+        sel = self.session.selection
+        if sel and self.gesture is None and not QGuiApplication.mouseButtons():
+            self.view.reveal_rows([r for r in self.view.rows if any(c.id in sel for c in r.track.clips)])
 
     def _playhead_moved(self, frame: int) -> None:
         v = self.view
@@ -830,9 +837,12 @@ class TimelineCanvas(QWidget):
         if row is not None and row.track.locked:
             d["tip"] = [f"{row.track.name} is locked"]
             return False
-        clips = []  # (has picture, has sound, length)
+        clips = []  # (has picture, has sound, start, length)
         at = 0
-        for m in d.get("items", ()):
+        items = d.get("items", ())
+        part = d.get("part")
+        beds = self.ctrl.beds(items, None if part == "audio" else True, None if part == "video" or (row and row.track.kind == "audio") else True)
+        for m in (m for i, m in enumerate(items) if i not in beds):
             vc, ac = self.ctrl._clips_for(m, tl, 0)
             n = max((c.duration for c in (vc, ac) if c), default=0)
             clips.append((vc is not None, ac is not None, at, n))
@@ -863,6 +873,13 @@ class TimelineCanvas(QWidget):
                     y, h = v.ry(r), r.h
                 d["boxes"].append((y, h, start + off, start + off + n, True))
                 ok = True
+        if beds and at_ is not None:
+            n = sum(self.ctrl._clips_for(items[i], tl, 0)[1].duration for i in beds)
+            t = self.ctrl.bed_track(tl, at_, start, start + n)
+            r = v.row_of(t.id) if t else None
+            y, h = (v.ry(r), r.h) if r else (v.bottom() - v.y + (56 if at_ == "new" else 0), 56)
+            d["boxes"].append((y, h, start, start + n, True))
+            ok = True
         d["tip"] = [format_tc(start + self.start_offset(tl), tl.fps, tl.drop_frame)]
         if "new" in (vt, at_):
             d["tip"].append("On a new track")

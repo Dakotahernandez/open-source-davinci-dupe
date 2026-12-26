@@ -249,3 +249,47 @@ def test_closing_asks_before_it_stops_work(window, monkeypatch, qtbot):
     assert window.isVisible() and asked == ["Collecting Film is not finished."]
     job.finish()
     qtbot.waitUntil(lambda: not window.services.jobs.jobs)
+
+
+def test_tabs_are_remembered_by_name(home, qtbot):
+    w = MainWindow()
+    w.show()
+    w.show_panel("subtitles")
+    w.show_panel("effects")
+    w.show_panel("source")
+    d = w._layout_of("edit")
+    assert {"subtitles", "effects"} <= set(d["front"]) and "library" not in d["front"]
+    w.close()
+    w2 = MainWindow()
+    front = lambda: {p for (g, p), (lay, tabs) in w2._slots.items() if g == "edit" and tabs.currentWidget() is lay.parentWidget()}  # noqa: E731
+    assert {"subtitles", "effects", "viewer"} <= front(), "an empty source viewer does not cover the result"
+    w2.reset_layout()
+    assert {"inspector", "library", "viewer"} <= front()
+    w2._set_layout("edit", {**d, "front": ["gone", "subtitles"]})
+    assert "subtitles" in front()
+    w2._set_layout("edit", {**{k: v for k, v in d.items() if k != "front"}, "tabs": [[1, 0, 0], [1]]})
+    assert "timeline" in front(), "numbers from an older version are left alone"
+    w2.session.mark_saved("")
+    w2.close()
+
+
+def test_add_title_command_puts_the_cursor_in_its_text(window, qtbot):
+    from PySide6.QtWidgets import QPlainTextEdit
+
+    window.show_page("edit")
+    qtbot.waitUntil(lambda: "effects.add_title" in window.services.actions, timeout=8000)
+    window.show_panel("subtitles")
+    window.services.actions.trigger("effects.add_title")
+    c = window.session.selected_clips()[0]
+    assert c.kind == "title"
+    field = next(e for e in window.panel("inspector").findChildren(QPlainTextEdit) if not e.isHidden())
+    assert field.textCursor().hasSelection() and window.panel("inspector").isVisible()
+
+
+def test_playing_brings_the_viewer_in_front_of_the_source(window):
+    window.show_page("edit")
+    window.show_panel("source")
+    lay, tabs = window._slots["edit", "viewer"]
+    assert tabs.currentWidget() is not lay.parentWidget()
+    window.services.player.state_changed.emit(True)
+    assert tabs.currentWidget() is lay.parentWidget()

@@ -105,7 +105,7 @@ class Commands(QObject):
         add("clip.speed", "Speed...", self.speed, "Ctrl+R", "Clip", "change", sel)
         add("clip.freeze", "Freeze frame", c.freeze_frame, "Shift+R", "Clip", "change", any_, tip="Holds the picture at the playhead for two seconds")
         add("clip.extend", "Extend to playhead", c.extend, "E", "Clip", "cut", sel, tip="Brings the nearest edge of the selected clip to the playhead")
-        add("clip.join", "Join cuts that change nothing", c.join, "", "Clip", "cut", any_, tip="Takes out cuts whose two sides play on without a jump")
+        add("clip.join", "Join cuts that change nothing", c.join, "Ctrl+J", "Clip", "cut", any_, tip="Takes out cuts whose two sides play on without a jump")
         add("clip.swap_left", "Swap with the clip before", lambda: c.swap(-1), "Ctrl+Shift+,", "Clip", "nudge", sel)
         add("clip.swap_right", "Swap with the clip after", lambda: c.swap(1), "Ctrl+Shift+.", "Clip", "nudge", sel)
         late = lambda: bool(self.canvas.painter.late)  # noqa: E731
@@ -377,6 +377,8 @@ class Commands(QObject):
                         a.setChecked(n == h.clip.angle)
             elif h.clip is not None and h.clip.media_id:
                 menu.addAction("Show in source viewer", lambda: c.open_clip(h.clip))
+                menu.addAction(self.reg["timeline.match_frame"])
+                menu.addAction(self.reg["timeline.replace"])
             return menu
         return self._menu("edit.paste", "edit.close_gap", None, "timeline.insert", "timeline.overwrite", "timeline.append", None,
                           "timeline.adjustment", "timeline.subtitle", None, "timeline.add_video", "timeline.add_audio", "timeline.add_subtitle",

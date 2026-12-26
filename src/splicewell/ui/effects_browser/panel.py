@@ -379,7 +379,11 @@ class EffectsPanel(QWidget):
     def _commands(self) -> None:
         a = self.services.actions
         a.add("effects.find", "Find an effect", self.focus_search, "Ctrl+Shift+F", "View", "panels")
-        a.add("effects.add_title", "Add a title", lambda: self.apply("title.text"), "Ctrl+Shift+T", "Clip", "add", icon=icon("title"))
+        a.add("effects.add_title", "Add a title", self._add_title, "Ctrl+Shift+T", "Clip", "add", icon=icon("title"))
+
+    def _add_title(self) -> None:
+        if self.apply("title.text"):
+            self.services.edit_title(next(iter(self.session.selection)))
 
     def focus_search(self) -> None:
         w = self.parentWidget()
