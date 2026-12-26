@@ -53,7 +53,10 @@ class ExportCenter(QObject):
         super().__init__()
         self.session, self.services = session, services
         self.queue = RenderQueue(self, audio=services.audio)
-        self.state = State.read(services.settings["export.last"])
+        last = services.settings["export.last"]
+        self.state = State.read(last)
+        self._named_in = str(last.get("project", "")) if isinstance(last, dict) else ""  # the project a typed name belongs to
+        session.project_opened.connect(self._opened)
         self.queue.adapter = services.settings["playback.gpu_adapter"]
         services.settings.on_change(lambda k, v: setattr(self.queue, "adapter", v) if k == "playback.gpu_adapter" else None)
         self._jobs: dict[str, Any] = {}
@@ -69,12 +72,19 @@ class ExportCenter(QObject):
     # ---- the state
     def set(self, **kw: Any) -> None:
         new = replace(self.state, **kw)
+        if "name" in kw:
+            self._named_in = self.session.project.id
         if new != self.state:
             self.state = new
             self.changed.emit()
 
+    def _opened(self) -> None:
+        """A name typed for one project is wrong for the next. A pattern such as {project} fits them all."""
+        if "{" not in self.state.name and self._named_in != self.session.project.id:
+            self.set(name=DEFAULT_NAME)
+
     def remember(self) -> None:
-        self.services.settings.set("export.last", self.state.data())
+        self.services.settings.set("export.last", self.state.data() | {"project": self._named_in})
 
     def has_content(self) -> bool:
         tl = self.session.timeline

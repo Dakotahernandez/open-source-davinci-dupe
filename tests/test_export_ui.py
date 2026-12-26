@@ -183,6 +183,19 @@ def test_sections_and_memory(ui, qtbot):
     assert State.read({"preset": 3}) == State()
 
 
+def test_a_typed_name_stays_with_its_project(ui, qtbot):
+    session, services, x, d = ui
+    center, first = services.exports, session.project
+    center.set(name="Final cut")
+    session.open_project(first)
+    assert center.state.name == "Final cut"
+    session.open_project(replace(first, id="another"))
+    assert center.state.name == "{timeline}" and center.state.folder == str(d)
+    center.set(name="{project} master")
+    session.open_project(first)
+    assert center.state.name == "{project} master"
+
+
 def test_narrow_panel_swaps_the_list_for_a_drop_down(ui, qtbot):
     x = ui[2]
     assert x.side.isVisible() and not x.preset_box.isVisible()
