@@ -32,7 +32,7 @@ class Services:
         self.waves = WaveService()
         self.proxies = ProxyService()
         self.audio = AudioSource()
-        self.mixer = Mixer(self.audio)
+        self.mixer = Mixer(self.audio, preroll=1.0)  # short, so that play starts at once
         self.renderer: Renderer = make_renderer(self.media, self.settings["playback.gpu_adapter"])
         self.player = None  # playback.controller.PlaybackController, after attach
         self.source_player = None  # the source viewer's own player

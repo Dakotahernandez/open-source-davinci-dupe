@@ -86,7 +86,6 @@ class Slot:
     ramps: tuple[Ramp, ...]
 
 
-CROSSFADES = {"audio.crossfade"}
 _SHAPES = {"equal_power": "equal_power", "equal_gain": "linear", "smooth": "s_curve"}
 
 

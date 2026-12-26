@@ -72,7 +72,7 @@ class Loudness:
     def reset(self) -> None:
         self._k = Filter(self.channels)
         self._sos = k_weighting(self.rate)
-        self._up = Upsampler(4, self.channels)
+        self._up = Upsampler(4, self.channels, 12)
         self._rest = np.zeros(0)
         self._steps: list[float] = []  # mean square of each 100 ms
         self._peak = 0.0

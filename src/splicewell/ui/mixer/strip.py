@@ -11,6 +11,7 @@ from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QScrollArea,
     QSizePolicy,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...effects import registry
+from ...model import ops
 from ...model.params import Animated, evaluate, set_value
 from ...model.types import EffectInstance, Timeline, Track, new_id
 from ..icons import icon
@@ -53,7 +55,7 @@ def effect_menu(parent: QWidget, chosen: Callable[[str], None]) -> QMenu:
 
     def title_row(text: str) -> None:
         label = QLabel(text)
-        label.setStyleSheet(f"color: {color('text_faint').name()}; font-size: 10px; padding: 7px 12px 2px 12px; background: transparent;")
+        label.setStyleSheet(f"color: {color('text_faint').name()}; font-size: 10px; padding: 7px 12px 2px 10px; background: transparent;")
         a = QWidgetAction(menu)
         a.setDefaultWidget(label)
         a.setEnabled(False)
@@ -174,6 +176,48 @@ class _Toggle(QToolButton):
             f"QToolButton:checked {{ background: {color(on).name()}; border-color: {color(on).name()}; color: {color('accent_text').name()}; }}")
 
 
+class _Title(QLabel):
+    renamed = Signal(str)
+    menu_wanted = Signal(QPoint)
+
+    def __init__(self):
+        super().__init__()
+        self.name, self.fixed, self._edit = "", False, None
+
+    def set_name(self, name: str) -> None:
+        self.name = name
+        self.setText(self.fontMetrics().elidedText(name, Qt.ElideRight, STRIP_W - 16))
+        self.setToolTip(name if self.fixed else f"{name}. Double click to rename")
+
+    def mouseDoubleClickEvent(self, _e) -> None:
+        if not self.fixed:
+            self.begin()
+
+    def begin(self) -> None:
+        if self._edit is not None:
+            return
+        e = self._edit = QLineEdit(self.name, self)
+        e.setStyleSheet("padding: 0 2px;")
+        e.setGeometry(self.rect())
+        e.selectAll()
+        e.editingFinished.connect(self._done)
+        e.show()
+        e.setFocus()
+
+    def _done(self) -> None:
+        e, self._edit = self._edit, None
+        if e is not None:
+            text = e.text().strip()
+            e.hide()
+            e.deleteLater()
+            if text and text != self.name:
+                self.renamed.emit(text)
+
+    def contextMenuEvent(self, e) -> None:
+        if not self.fixed:
+            self.menu_wanted.emit(e.globalPos())
+
+
 class Strip(QWidget):
     """``track_id`` "" is the master."""
 
@@ -189,7 +233,9 @@ class Strip(QWidget):
         self._owner = None
         self.rows: list[SlotRow] = []
 
-        self.title = QLabel()
+        self.title = _Title()
+        self.title.renamed.connect(self._rename)
+        self.title.menu_wanted.connect(self._track_menu)
         self.title.setAlignment(Qt.AlignCenter)
         self.title.setFixedHeight(20)
         self.title.setStyleSheet("font-weight: 600;")
@@ -286,8 +332,8 @@ class Strip(QWidget):
         if o is not self._owner:
             self._owner = o
             name = "Master" if self.master else o.name
-            self.title.setText(self.title.fontMetrics().elidedText(name, Qt.ElideRight, self.width() - 14))
-            self.title.setToolTip(name)
+            self.title.fixed = self.master or o.locked
+            self.title.set_name(name)
             if not self.master:
                 self.mute.setChecked(o.muted)
                 self.solo.setChecked(o.solo)
@@ -334,6 +380,25 @@ class Strip(QWidget):
 
     def _set(self, label: str, **changes) -> None:
         self._update(label, lambda t: replace(t, **changes))
+
+    def _rename(self, name: str) -> None:
+        self.session.edit_timeline("Rename track", lambda tl: ops.rename_track(tl, self.tid, name))
+
+    def _track_menu(self, at: QPoint) -> None:
+        m = QMenu(self)
+        m.setAttribute(Qt.WA_DeleteOnClose)
+        m.addAction("Rename", self.title.begin)
+        moving = isinstance(self._param("gain_db"), Animated) or isinstance(self._param("pan"), Animated)
+        clear = m.addAction("Remove written automation", self._clear_automation)
+        clear.setEnabled(moving)
+        m.addSeparator()
+        m.addAction("Remove track", lambda: self.session.edit_timeline("Remove track", lambda tl: ops.remove_track(tl, self.tid)))
+        m.popup(at)
+
+    def _clear_automation(self) -> None:
+        """Keep the level and pan heard at the playhead."""
+        f = self.session.playhead
+        self._set("Remove automation", gain_db=float(evaluate(self._param("gain_db"), f)), pan=float(evaluate(self._param("pan"), f)))
 
     def _solo(self, on: bool) -> None:
         from PySide6.QtWidgets import QApplication

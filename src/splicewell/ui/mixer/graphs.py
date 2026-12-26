@@ -267,8 +267,7 @@ class LevelGraph(QWidget):
                 q.setPen(color("text_faint"))
                 y = at(lo, db).y()
                 q.drawText(QRectF(0, y - 6, left - 5, 12), Qt.AlignRight | Qt.AlignVCenter, str(db))
-                if db != -48:
-                    q.drawText(QRectF(at(db, lo).x() - 14, box.bottom() + 3, 28, 12), Qt.AlignCenter, str(db))
+                q.drawText(QRectF(at(db, lo).x() - 14, box.bottom() + 3, 28, 12), Qt.AlignCenter, str(db))
             q.setClipRect(box)
             q.setPen(QPen(color("text_faint"), 1, Qt.DashLine))
             q.drawLine(at(lo, lo), at(hi, hi))

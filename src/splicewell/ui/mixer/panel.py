@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QScrollArea,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...model import ops
 from ...model.params import Animated
@@ -15,6 +26,7 @@ from .fxwindow import EffectWindow
 from .strip import Strip
 
 TICK = 33
+PAN_LAWS = ((0.0, "Balance, the middle stays at 0 dB"), (-3.0, "Middle at -3 dB"), (-4.5, "Middle at -4.5 dB"), (-6.0, "Middle at -6 dB"))
 
 
 class MixerPanel(QWidget):
@@ -46,6 +58,13 @@ class MixerPanel(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, fn=fn: fn())
             bar.addWidget(b)
+
+        more = QToolButton()
+        more.setIcon(icon("more", 16))
+        more.setToolTip("Mixer options")
+        more.setAccessibleName("Mixer options")
+        more.clicked.connect(lambda: self._options(more))
+        bar.addWidget(more)
 
         self.row = QWidget()
         self._lay = QHBoxLayout(self.row)
@@ -125,6 +144,25 @@ class MixerPanel(QWidget):
     def add_track(self) -> None:
         if self.session.timeline is not None:
             self.session.edit_timeline("Add sound track", lambda tl: ops.add_track(tl, "audio"))
+
+    def _options(self, button: QToolButton) -> None:
+        m = QMenu(self)
+        m.setAttribute(Qt.WA_DeleteOnClose)
+        law = float(self.session.project.settings.get("audio.pan_law", 0.0) or 0.0)
+        sub = m.addMenu("Pan law")
+        for v, text in PAN_LAWS:
+            a = sub.addAction(text, lambda v=v: self.set_pan_law(v))
+            a.setCheckable(True)
+            a.setChecked(v == law)
+        m.addAction("Clear the over lights", self.clear_lights)
+        m.popup(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def set_pan_law(self, law: float) -> None:
+        self.session.apply("Change pan law", lambda p: replace(p, settings={**p.settings, "audio.pan_law": law}))
+
+    def clear_lights(self) -> None:
+        for s in (*self.strips.values(), self.master):
+            s.meter.clear()
 
     # ---- meters
     def showEvent(self, e) -> None:

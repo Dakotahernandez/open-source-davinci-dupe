@@ -210,7 +210,6 @@ class LoudnessPanel(QWidget):
             tl = self.session.timeline
             with self._lock:
                 self.live = Loudness(tl.sample_rate)
-            self._whole_shown = False
             if self._heard not in listeners:
                 listeners.append(self._heard)
             self._timer.start()
@@ -219,6 +218,12 @@ class LoudnessPanel(QWidget):
                 listeners.remove(self._heard)
             self._timer.stop()
             self._show()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        p = self.services.player
+        if p is not None and p.playing and self._heard not in self.services.mixer.listeners:
+            self._playing(True)
 
     def _heard(self, _start: int, block: np.ndarray) -> None:
         """Called by the mixer on the sound thread."""

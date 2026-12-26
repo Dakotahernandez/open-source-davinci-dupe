@@ -249,12 +249,19 @@ def _os_filter(factor: int, taps: int = 24) -> np.ndarray:
     return (firwin(2 * taps * factor + 1, 0.92 / factor, window=("kaiser", 8.0)) * factor).astype(np.float32)
 
 
+@lru_cache(maxsize=4)
+def _os_phases(factor: int, taps: int) -> np.ndarray:
+    """``(window, factor)``: a window of input times this gives the output samples of each phase."""
+    h = np.append(_os_filter(factor, taps), np.zeros(factor - 1, np.float32)).reshape(2 * taps + 1, factor)
+    return np.ascontiguousarray(h[::-1])
+
+
 class Upsampler:
     """Rate times ``factor``, late by ``taps`` samples."""
 
     def __init__(self, factor: int = 4, channels: int = 2, taps: int = 24):
         self.f, self.taps, self.channels = factor, taps, channels
-        self.h = _os_filter(factor, taps)
+        self.h = _os_phases(factor, taps)
         self.reset()
 
     def reset(self) -> None:
@@ -263,8 +270,12 @@ class Upsampler:
     def __call__(self, x: np.ndarray) -> np.ndarray:
         both = np.concatenate([self.buf, x])
         self.buf = both[len(x) :].copy()
-        a = 2 * self.taps * self.f
-        return upfirdn(self.h, both, self.f, 1, axis=0)[a : a + len(x) * self.f]
+        # A matrix product does the filtering, which is several times quicker than a filter call.
+        win = np.lib.stride_tricks.sliding_window_view(both, 2 * self.taps + 1, axis=0)
+        out = np.empty((len(x) * self.f, self.channels), np.float32)
+        for c in range(self.channels):
+            out[:, c] = (np.ascontiguousarray(win[:, c]) @ self.h).reshape(-1)
+        return out
 
 
 class Downsampler:
@@ -279,7 +290,8 @@ class Downsampler:
     def __call__(self, y: np.ndarray) -> np.ndarray:
         both = np.concatenate([self.buf, y.astype(np.float32, copy=False)])
         self.buf = both[len(y) :].copy()
-        return upfirdn(self.h, both, 1, self.f, axis=0)[2 * self.taps : 2 * self.taps + len(y) // self.f]
+        win = np.lib.stride_tricks.sliding_window_view(both, 2 * self.taps * self.f + 1, axis=0)[:: self.f]
+        return np.stack([np.ascontiguousarray(win[:, c]) @ self.h for c in range(self.channels)], 1)
 
 
 def true_peak(x: np.ndarray, factor: int = 4) -> float:
@@ -297,6 +309,15 @@ def link(x: np.ndarray, linked: bool = True) -> np.ndarray:
     if linked and a.shape[1] == 2:
         return np.maximum(a[:, 0], a[:, 1])
     return a.max(1) if linked else a
+
+
+def widest(x: np.ndarray) -> np.ndarray:
+    """Largest size in each row. Going by columns is many times quicker for a few of them."""
+    a = np.abs(x)
+    out = a[:, 0].copy()
+    for i in range(1, a.shape[1]):
+        np.maximum(out, a[:, i], out=out)
+    return out
 
 
 def running_max(x: np.ndarray, size: int) -> np.ndarray:

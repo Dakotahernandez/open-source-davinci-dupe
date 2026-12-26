@@ -26,6 +26,7 @@ from ..audio.dsp import (
     running_max,
     running_mean,
     to_db,
+    widest,
 )
 from .registry import EffectDef, ParamDef, register
 
@@ -202,7 +203,7 @@ class Limiter(Processor):
     """Looks ahead at peaks between the samples, so the gain is already down when one arrives."""
 
     settle, tail = 0.6, 0.1
-    OVER, TAPS = 4, 24
+    OVER, TAPS = 4, 12
 
     def __init__(self, rate: int, channels: int = 2):
         self.look = max(8, round(rate * 0.004))
@@ -220,7 +221,7 @@ class Limiter(Processor):
     def process(self, x, p):
         x = x * np.float32(from_db(p["gain"]))
         n, w = len(x), self.look
-        peak = np.abs(self.up(x)).max(1).reshape(n, self.OVER).max(1)
+        peak = widest(self.up(x).reshape(n, -1))
         need = np.maximum(to_db(peak) - (p["ceiling"] - 0.05), 0)
         self.level = float(to_db(peak.max()))
         late = self.wait(x)
