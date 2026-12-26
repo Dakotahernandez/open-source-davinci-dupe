@@ -8,10 +8,12 @@ from __future__ import annotations
 from ..audio.mixer import AudioSource, Mixer
 from ..engine.cpu import CpuRenderer, Renderer
 from ..media.reader import MediaSource
+from .actions import ActionRegistry
 
 
 class Services:
     def __init__(self) -> None:
+        self.actions = ActionRegistry()
         self.media = MediaSource()
         self.audio = AudioSource()
         self.mixer = Mixer(self.audio)
