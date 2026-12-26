@@ -112,7 +112,7 @@ class Framing:
         if img.shape[:2] == (self.h, self.w):
             return img
         out = np.empty((self.h, self.w, 4), img.dtype)
-        out[...] = np.multiply(bars, 65535 if img.dtype == np.uint16 else 1)
+        out[...] = np.multiply(bars, {"u1": 255, "u2": 65535}.get(img.dtype.str[1:], 1))
         oy, ox = (self.h - img.shape[0]) // 2, (self.w - img.shape[1]) // 2
         out[oy : oy + img.shape[0], ox : ox + img.shape[1]] = img
         return out
@@ -264,7 +264,7 @@ def check_destination(job: Job) -> None:
     if os.path.isdir(job.settings.path):
         raise ExportError(f"{job.settings.path} is a folder. Give the file a name.")
     free, need = shutil.disk_usage(folder).free, estimate_bytes(job)
-    if free < min(need * 0.5, need - 200e6) or free < 1_000_000:
+    if free < max(1_000_000, need * 0.5):  # the guess can be twice too high
         raise ExportError(f"The disk is too full: this needs about {size_text(need)} and {size_text(free)} is free.")
 
 

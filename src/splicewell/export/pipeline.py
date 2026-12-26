@@ -68,7 +68,7 @@ def threads_for(most: int, width: int, height: int) -> tuple[int, int, int]:
     """(render threads, converting threads, frames in flight). One frame at 4K is 130 MB in float."""
     cores = os.cpu_count() or 4
     render = max(1, min(most, cores // 2))
-    convert = max(2, min(6, cores // 3))
+    convert = max(2, min(8, cores // 2))
     budget = max(3, int(1.2e9 / max(1, width * height * 16)))
     return min(render, budget), min(convert, budget), min(budget, render + convert + 2)
 

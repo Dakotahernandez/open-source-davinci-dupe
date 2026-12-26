@@ -23,7 +23,7 @@ import av
 import numpy as np
 
 from ..audio.mixer import Mixer, frame_to_sample
-from ..engine.cpu import CpuRenderer, Renderer
+from ..engine.cpu import CpuRenderer, Renderer, direct_u8
 from ..engine.plan import plan_frame
 from ..media.reader import MediaSource
 from ..model.types import Project
@@ -148,7 +148,9 @@ class _Run:
         keep = has_alpha(self.job.pix_fmt)
         if keep:
             plan = replace(plan, background=(0.0, 0.0, 0.0, 0.0))
-        if hasattr(self.renderer, "begin"):
+        if not keep and self._eight_bit(plan) and (img := direct_u8(self.renderer.source, plan, f.rw, f.rh)) is not None:
+            pass  # an untouched 8 bit picture needs no drawing
+        elif hasattr(self.renderer, "begin"):
             img = self.renderer.begin(plan, f.rw, f.rh, "u16", alpha=keep).result()
         else:
             img = self.renderer.render(plan, f.rw, f.rh)
@@ -162,9 +164,16 @@ class _Run:
             if due:
                 k = max(1, img.shape[1] // 480)
                 small = img[::k, ::k]
-                small = (small >> 8).astype(np.uint8) if small.dtype == np.uint16 else np.clip(small * 255 + 0.5, 0, 255).astype(np.uint8)
+                small = small.copy() if small.dtype == np.uint8 else (small >> 8).astype(np.uint8) if small.dtype == np.uint16 else np.clip(small * 255 + 0.5, 0, 255).astype(np.uint8)
                 self.preview(small, frame)
         return frame, img
+
+    def _eight_bit(self, plan) -> bool:
+        """One picture whose file has no more than 8 bits, so going through 8 bits loses nothing."""
+        if len(plan.items) != 1 or getattr(plan.items[0], "source", "") != "media" or not hasattr(self.renderer, "source"):
+            return False
+        item = self.project.media_item(plan.items[0].media_id)
+        return item is not None and item.video is not None and item.video.bit_depth <= 8
 
     def convert(self, got: tuple[int, np.ndarray]) -> av.VideoFrame:
         c, s = self.job.codec, self.job.settings
