@@ -143,6 +143,11 @@ def test_random_edits(block, monkeypatch):
         run(seed, 30, monkeypatch)
 
 
+def test_seeds_that_once_failed(monkeypatch):
+    for seed in (6148, 1549, 2031, 2283, 1613):
+        run(seed, 60, monkeypatch)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("block", range(6))
 def test_random_edits_long(block, monkeypatch):

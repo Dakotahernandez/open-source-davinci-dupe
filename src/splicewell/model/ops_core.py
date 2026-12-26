@@ -370,6 +370,10 @@ class Work:
             out, run_over = [], []
             for c in sorted((c for c in self.clips[t] if c.id in m), key=lambda c: c.start):
                 n = replace(c, start=c.start + delta)
+                if n.end <= 0:  # it would leave the timeline: it stays, and what follows stops at it
+                    out.append(replace(c, link_id=""))
+                    wall = max(wall, c.end)
+                    continue
                 if n.start < 0:
                     n = trim_head(n, -n.start, self.fps, is_endless(c))
                 if delta < 0 and n.start < wall:

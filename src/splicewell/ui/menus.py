@@ -13,7 +13,7 @@ from .actions import ActionRegistry, Command
 MENUS = ("File", "Edit", "Clip", "Timeline", "Mark", "View", "Playback", "Grade", "Sound", "Help")
 # Groups that must come first or last in a menu. The rest follow in the order they were added.
 FIRST = {"File": ("new", "open", "save", "import"), "Edit": ("undo", "clipboard"), "View": ("pages",)}
-LAST = {"File": ("project", "close", "quit"), "Edit": ("find", "settings"), "View": ("layout",),
+LAST = {"Mark": ("trade",), "File": ("project", "close", "quit"), "Edit": ("find", "settings"), "View": ("layout",),
         "Help": ("diagnostics", "about")}
 ROLES = {"file.quit": QAction.QuitRole, "edit.settings": QAction.PreferencesRole, "help.about": QAction.AboutRole}
 
