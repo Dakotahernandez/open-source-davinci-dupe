@@ -251,6 +251,7 @@ def test_closing_asks_before_it_stops_work(window, monkeypatch, qtbot):
     qtbot.waitUntil(lambda: not window.services.jobs.jobs)
 
 
+
 def test_tabs_are_remembered_by_name(home, qtbot):
     w = MainWindow()
     w.show()
@@ -293,3 +294,15 @@ def test_playing_brings_the_viewer_in_front_of_the_source(window):
     assert tabs.currentWidget() is not lay.parentWidget()
     window.services.player.state_changed.emit(True)
     assert tabs.currentWidget() is lay.parentWidget()
+
+
+def test_no_menu_takes_the_alt_key_of_a_command(window):
+    """Alt+S would do nothing at all when both a menu and a command answer to it."""
+    assert window.menus.menus["File"].title() == "&File"
+    window.services.actions.add("test.alt", "Test", lambda: None, "Alt+F")
+    window.menus.build()
+    used = {k.toString() for c in window.services.actions.commands.values() for k in c.action.shortcuts()}
+    for name, menu in window.menus.menus.items():
+        i = menu.title().find("&")
+        assert i < 0 or f"Alt+{menu.title()[i + 1].upper()}" not in used, name
+

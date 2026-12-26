@@ -28,6 +28,15 @@ def _order(menu: str, groups: list[str]) -> list[str]:
     return first + [g for g in groups if g not in first and g not in last] + last
 
 
+def _with_letter(name: str, taken: set[str]) -> str:
+    """``name`` with the first free letter marked for Alt. Takes that letter."""
+    for i, ch in enumerate(name):
+        if ch.isalpha() and ch.upper() not in taken:
+            taken.add(ch.upper())
+            return f"{name[:i]}&{name[i:]}"
+    return name
+
+
 class MenuBuilder(QObject):
     """Keeps ``bar`` in step with the registry. ``dynamic`` fills submenus just before they open."""
 
@@ -39,6 +48,7 @@ class MenuBuilder(QObject):
         self._later = QTimer(self, singleShot=True, interval=0)
         self._later.timeout.connect(self.build)
         registry.changed.connect(self._later.start)
+        registry.keys_changed.connect(self._later.start)
 
     def add_submenu(self, menu: str, after: str, title: str, fill: Callable[[QMenu], None]) -> None:
         self.dynamic[after] = (menu, title, fill)
@@ -55,8 +65,11 @@ class MenuBuilder(QObject):
                 by_menu.setdefault(c.menu, []).append(c)
         tops = [m for m in MENUS if any(k.split("/")[0] == m for k in by_menu)]
         tops += [m for m in dict.fromkeys(k.split("/")[0] for k in by_menu) if m not in MENUS]
+        # A menu that claims Alt and a letter which is also a shortcut makes both stop working.
+        keys = (k.toString() for c in self.registry.commands.values() for k in c.action.shortcuts())
+        taken = {k[4:].upper() for k in keys if k.startswith("Alt+") and len(k) == 5}
         for top in tops:
-            menu = self.menus[top] = QMenu(f"&{top}" if top not in ("Mark", "Grade") else top, self.bar)
+            menu = self.menus[top] = QMenu(_with_letter(top, taken), self.bar)
             self._fill(menu, top, by_menu)
             menu.aboutToShow.connect(self.registry.refresh)
             self.bar.addMenu(menu)
