@@ -78,3 +78,21 @@ def test_a_renderer_made_in_the_background():
     bad = CachedRenderer(lambda: 1 / 0)
     with pytest.raises(RuntimeError, match="cannot be drawn"):
         bad.render_u8(plan(), 4, 4)
+
+
+def test_playback_settings_reach_their_parts(tmp_path, monkeypatch, qapp):
+    monkeypatch.setenv("SPLICEWELL_HOME", str(tmp_path))
+    from splicewell.engine import select
+    from splicewell.ui.services import Services
+
+    s = Services()
+    try:
+        s.settings.set("playback.cache_mb", 400)
+        assert s.media._limit == 200 << 20 and s.renderer.limit == 100 << 20
+        s.settings.set("playback.gpu_adapter", "cpu")
+        assert isinstance(select.make_renderer(s.media), CpuRenderer)
+        s.settings.set("playback.hardware_decoding", False)
+        assert s.media.hwaccel == ""
+    finally:
+        s.close()
+        select.set_preferred("")
