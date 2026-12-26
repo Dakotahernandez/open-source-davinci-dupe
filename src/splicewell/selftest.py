@@ -171,6 +171,8 @@ def read_back(path: Path) -> tuple[list[np.ndarray], float, float]:
 def run(report_path: str = "") -> int:
     """Everything, in order. Returns 0 when all of it worked."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if sys.platform == "win32":  # without a screen Qt does not look for the system's fonts by itself
+        os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
     r = Report()
     import av
     import PySide6
