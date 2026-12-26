@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 import threading
 import time as clock
 from bisect import bisect_right, insort
@@ -63,15 +62,6 @@ Look = tuple[Orientation, str, Reading]  # all that a Converter needs to know ab
 def look_of(frame: av.VideoFrame, stream, reading: Reading) -> Look:
     sar = stream.sample_aspect_ratio
     return Orientation(*frame_turns(frame), Fraction(sar) if sar else Fraction(1)), stream.codec_context.name, reading
-
-
-def hardware_device() -> str:
-    """The kind of hardware decoder to try on this system, or ""."""
-    from av.codec.hwaccel import hwdevices_available
-
-    have = hwdevices_available()
-    want = {"win32": ("d3d11va", "cuda"), "darwin": ("videotoolbox",)}.get(sys.platform, ("vaapi", "cuda"))
-    return next((d for d in want if d in have), "")
 
 
 class VideoReader:
@@ -694,19 +684,6 @@ class MediaSource:
     def set_limit(self, cache_bytes: int) -> None:
         """Memory for decoded pictures. Takes effect with the next one."""
         self._limit = max(int(cache_bytes), 32 * 1024 * 1024)
-
-    def set_hardware(self, on: bool) -> None:
-        """Decode on the graphics card where it can. Idle files are closed so that it changes soon."""
-        want = hardware_device() if on else ""
-        with self._cond:
-            if want == self.hwaccel:
-                return
-            self.hwaccel = want
-            readers = [r for pool in self._idle.values() for r in pool]
-            self._idle.clear()
-            self._open -= len(readers)
-        for r in readers:
-            r.close()
 
     def generation(self, path: str) -> int:
         """Goes up each time ``forget`` is called for the file, for caches built on these pictures."""

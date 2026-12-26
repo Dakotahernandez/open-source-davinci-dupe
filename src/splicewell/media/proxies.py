@@ -126,15 +126,10 @@ class ProxyService(QObject):
         self._stop = False
         self._thread: threading.Thread | None = None
         self._session = None
-        self._jobs_list = None  # the window's list of work in progress
-        self._shown = None
-        self._asked = 0
-        self.changed.connect(self._show)
         self.finished.connect(self._store)
 
-    def bind(self, session, jobs=None) -> None:
-        """Finished proxies go into this session's project. ``jobs`` is a ``ui.jobs.JobManager`` to show progress in."""
-        self._jobs_list = jobs
+    def bind(self, session) -> None:
+        """Finished proxies go into this session's project."""
         if self._session is None:
             session.project_opened.connect(self.cancel)
         self._session = session
@@ -220,22 +215,6 @@ class ProxyService(QObject):
                     return
             self.finished.emit(mid, path, reason)
             self.changed.emit(mid)
-
-    def _show(self, _media_id: str) -> None:
-        """One line for all the proxies being made, with one Cancel."""
-        if self._jobs_list is None:
-            return
-        left = self.pending()
-        if not left:
-            if self._shown is not None:
-                self._shown.finish()
-            self._shown = None
-            self._asked = 0
-            return
-        if self._shown is None:
-            self._shown = self._jobs_list.add("Making proxies", cancel=self.cancel)
-        self._asked = max(self._asked, left)
-        self._shown.report((self._asked - left + self._done) / self._asked, f"{left} to go")
 
     def _store(self, media_id: str, path: str, reason: str) -> None:
         if self._session is None:

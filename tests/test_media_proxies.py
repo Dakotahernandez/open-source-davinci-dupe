@@ -8,7 +8,6 @@ from helpers import make_clip, read_number
 from splicewell.media.probe import probe
 from splicewell.media.proxies import ProxyCancelled, ProxyService, make_proxy
 from splicewell.media.reader import MediaSource
-from splicewell.ui.jobs import JobManager
 from splicewell.ui.session import EditorSession
 from test_media_reader import X264, write
 
@@ -52,12 +51,8 @@ def test_service_puts_them_in_the_project(clips, tmp_path, qtbot):
     items = [probe(clips["a"]), probe(clips["b"]), probe(make_clip(tmp_path / "c.mp4", 5))]
     session.add_media(items)
     session.path = str(tmp_path / "Film.splw")
-    jobs = JobManager()
-    service.bind(session, jobs)
+    service.bind(session)
     assert service.make(items) == 3 and service.pending() >= 2
-    assert [j.title for j in jobs.visible()] == ["Making proxies"]
     qtbot.waitUntil(lambda: all(m.proxy_path for m in session.project.media), timeout=20000)
     assert all((tmp_path / "Film proxies") in [*__import__("pathlib").Path(m.proxy_path).parents] for m in session.project.media)
-    qtbot.waitUntil(lambda: not jobs.jobs, timeout=3000)
     service.close()
-    jobs.close()
