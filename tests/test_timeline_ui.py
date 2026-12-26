@@ -658,3 +658,38 @@ def test_subtitle_is_edited_in_place(d, qtbot):
     ed.setText("First line / second line")
     qtbot.keyClick(ed, Qt.Key.Key_Return)
     assert d.clips("subtitle")[0].text == "First line\nsecond line"
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_drags_never_break_the_timeline(qtbot, seed):
+    """Every tool, modifier and place, including off the edges. The timeline must stay valid and undo must return to the start."""
+    import random
+
+    r = random.Random(seed)
+    d = Driver(qtbot, project(((48, 24), (30, 0), (90, 100), (12, 5), (60, 60))))
+    v2 = d.tl.video_tracks()[1].id
+    d.s.edit_timeline("x", lambda tl: ops.overwrite(tl, {v2: [Clip(new_id(), "title", "T", 30, 40), Clip(new_id(), "adjustment", "A", 90, 50)]}, 30))
+    d.s.set_playhead(50)
+    d.do("clip.transition")
+    d.do("mark.marker")
+    first, depth = d.s.project, d.undo_depth()
+    tools = ("select", "select", "trim", "razor", "slip", "slide", "hand", "zoom")
+    mods = (NONE, NONE, NONE, SHIFT, CTRL, ALT, CTRL | ALT)
+    for step in range(60):
+        d.s.set_tool(r.choice(tools))
+        w, h = d.c.width(), d.c.height()
+        a = QPointF(r.uniform(0, w), r.uniform(0, h))
+        b = QPointF(a.x() + r.gauss(0, 120), a.y() + r.gauss(0, 60)) if r.random() < 0.85 else a
+        d.mouse("move", a)
+        d.drag(a, b, r.choice(mods), steps=3, release=r.random() < 0.95)
+        d.c.cancel_gesture()
+        if r.random() < 0.2:
+            more = ("edit.undo", "edit.redo") if d.undo_depth() > depth else ()
+            d.do(r.choice(("edit.ripple_delete", "clip.split", "clip.trim_head", "clip.transition", "edit.duplicate", "clip.nudge_left", *more)))
+        problems = ops.validate(d.tl)
+        assert not problems, (step, d.s.undo_label(), problems)
+        if step % 10 == 0:
+            d.w.grab()
+    while d.undo_depth() > depth:
+        d.s.undo()
+    assert d.s.project == first
