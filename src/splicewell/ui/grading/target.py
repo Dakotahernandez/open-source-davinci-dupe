@@ -140,15 +140,20 @@ class GradeTarget(QObject):
         return self._look()[0]
 
     def neighbour(self, way: int) -> Clip | None:
-        """The next clip with a picture on this clip's track, or on any track when nothing is being graded."""
+        """The next clip with a picture on this clip's track, or on any track when nothing is being graded.
+        Titles are passed by, unless one is being graded now."""
         tl, here = self.session.timeline, self.clip
         if tl is None:
             return None
         tracks = [t for t in tl.video_tracks() if here is None or any(c.id == here.id for c in t.clips)]
         at = here.start if here else self.session.playhead
+        step = 1 if way > 0 else -1
+        words = here is not None and here.kind == "title"
         near = []  # the nearest on each track, which keeps its clips in order
         for t in tracks:
             i = bisect_right(t.clips, at, key=lambda c: c.start) if way > 0 else bisect_left(t.clips, at, key=lambda c: c.start) - 1
+            while 0 <= i < len(t.clips) and t.clips[i].kind == "title" and not words:
+                i += step
             if 0 <= i < len(t.clips):
                 near.append(t.clips[i])
         return (min if way > 0 else max)(near, key=lambda c: c.start, default=None)

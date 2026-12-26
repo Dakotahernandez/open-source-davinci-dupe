@@ -182,3 +182,16 @@ def test_with_nothing_selected_a_title_does_not_take_the_grade():
     assert s.current_clip().id == "adjustment"
     s.set_selection({"title"})
     assert s.current_clip().id == "title", "what is selected always wins"
+
+
+def test_stepping_between_clips_passes_titles_by(panel):
+    s, t = panel.session, panel.target
+    tl = s.timeline
+    v = tl.video_tracks()[0]
+    words = Clip("words", "title", "Words", 96, 10, generator=EffectInstance("title.plain"))
+    last = replace(v.clips[0], id="c9", start=106)
+    s.edit_timeline("Add", lambda tl: replace_track(tl, replace(v, clips=(*v.clips, words, last))))
+    s.set_playhead(50)
+    assert t.clip.id == "c1" and t.neighbour(1).id == "c9"
+    s.set_selection({"words"})
+    assert t.neighbour(-1).id == "c1"
