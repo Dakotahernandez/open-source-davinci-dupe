@@ -190,3 +190,16 @@ def test_narrow_panel_swaps_the_list_for_a_drop_down(ui, qtbot):
     qtbot.waitUntil(lambda: x.preset_box.isVisible(), timeout=2000)
     pick(x.preset_box, "gif")
     assert ui[1].exports.state.preset == "gif"
+
+
+def test_a_grade_that_is_off_is_told_before_export(ui, qtbot):
+    from splicewell.model.types import EffectInstance, Grade, GradeNode, replace_clip
+
+    s, _services, x, _d = ui
+    ready(qtbot, x)
+    assert not x.warning.text()
+    c = s.timeline.video_tracks()[0].clips[0]
+    g = Grade((GradeNode(effects=(EffectInstance("color.exposure", {"stops": 1.0}),)),), enabled=False)
+    s.edit_timeline("Grade", lambda tl: replace_clip(tl, replace(c, grade=g)))
+    qtbot.waitUntil(lambda: "turned off" in x.warning.text(), timeout=5000)
+    assert c.name in x.warning.text() and x._ready

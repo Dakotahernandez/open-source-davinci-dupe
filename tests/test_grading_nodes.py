@@ -165,3 +165,20 @@ def test_step_between_clips(panel):
     s.set_selection({"c1"})
     panel.step_clip(-1)
     assert s.playhead == 0 and s.selection == {"c0"}
+
+
+def test_with_nothing_selected_a_title_does_not_take_the_grade():
+    from splicewell.model.types import Clip, Track
+
+    p = solid_project(1)
+    tl = p.timelines[0]
+    under = tl.video_tracks()[0].clips[0]
+    over = [Clip(k, k, k, under.start, under.duration, generator=EffectInstance("title.plain")) for k in ("adjustment", "title")]
+    tl = replace(tl, tracks=(*tl.video_tracks(), *(Track(c.id, "video", c.name, (c,)) for c in over)))
+    s = EditorSession(p.with_timeline(tl))
+    s.set_playhead(under.start)
+    assert s.current_clip().id == under.id
+    s.edit_timeline("Hide", lambda t: replace(t, tracks=(replace(t.tracks[0], muted=True), *t.tracks[1:])))
+    assert s.current_clip().id == "adjustment"
+    s.set_selection({"title"})
+    assert s.current_clip().id == "title", "what is selected always wins"

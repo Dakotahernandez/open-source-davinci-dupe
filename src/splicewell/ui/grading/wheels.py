@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from ..theme import color
@@ -388,6 +388,16 @@ class Bars(_Control):
             q.drawPath(path)
 
 
+def fitting_font(base: QFont, text: str, room: float) -> QFont:
+    """The font at 11 pixels, or a little smaller when ``text`` would not fit in ``room``."""
+    f = QFont(base)
+    for px in (11, 10, 9):
+        f.setPixelSize(px)
+        if QFontMetricsF(f).horizontalAdvance(text) <= room:
+            break
+    return f
+
+
 class Readout(NumberField):
     """One channel's number, small, with its colour underneath."""
 
@@ -428,13 +438,9 @@ class Readout(NumberField):
             q.setBrush(Qt.NoBrush)
             q.drawRoundedRect(r, 3, 3)
         if self._edit is None:
-            f = self.font()
-            f.setPixelSize(11)
-            q.setFont(f)
-            q.setPen(color("text" if self.isEnabled() else "text_faint"))
             text = self.text()
-            if self.width() < 32:
-                text = text.replace("0.", ".", 1)
+            q.setFont(fitting_font(self.font(), text, self.width() - 2))
+            q.setPen(color("text" if self.isEnabled() else "text_faint"))
             q.drawText(r.adjusted(0, -1, 0, -1), Qt.AlignCenter, text)
 
 
@@ -460,7 +466,7 @@ class WheelBox(QWidget):
         head.addStretch(1)
         head.addWidget(self.keys)
         nums = QHBoxLayout()
-        nums.setSpacing(3)
+        nums.setSpacing(2)
         nums.setContentsMargins(0, 0, 0, 0)
         for i in Bars.SHOWN:
             nums.addWidget(self.fields[i], 1)

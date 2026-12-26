@@ -191,7 +191,7 @@ class GradingPanel(QWidget):
             ("grade.apply_selected", "Apply grade to selected clips", self.apply_to_selected, "", "layers", lambda: t.clip is not None and len(self.session.selection) > 1),
             ("grade.reset_node", "Reset node", self.reset_node, "Shift+Home", "reset", lambda: ok() and bool(t.node.effects or t.node.matte)),
             ("grade.reset", "Reset whole grade", self.reset_grade, "Ctrl+Shift+Home", "trash", has),
-            ("grade.bypass", "Bypass grade", self.toggle_bypass, "Shift+D", "power", has),
+            ("grade.bypass", "Turn grade off", self.toggle_bypass, "Shift+D", "power", has),
         )
         acts = {}
         for cid, label, fn, key, _glyph, on in items:
@@ -217,7 +217,7 @@ class GradingPanel(QWidget):
         self.compare.released.connect(lambda: self._before(False))
         self.compare.setVisible(hasattr(self.services.player, "bypass"))
         self.bar.addWidget(self.compare)
-        button("grade.bypass", "power", "Bypass the whole grade")
+        button("grade.bypass", "power", "Turn this grade off, in exports too")
         self.more = tool_button("more", "More")
         self.more.setPopupMode(QToolButton.InstantPopup)
         self.more.setStyleSheet("QToolButton::menu-indicator { image: none; }")
@@ -245,7 +245,7 @@ class GradingPanel(QWidget):
 
     def toggle_bypass(self) -> None:
         on = not self.target.grade.enabled
-        self.target.edit("Show grade" if on else "Bypass grade", lambda g: replace(g, enabled=on))
+        self.target.edit("Turn grade on" if on else "Turn grade off", lambda g: replace(g, enabled=on))
 
     def apply_to_selected(self) -> None:
         n = self.target.put_on_selected(self.target.grade, "Apply grade")

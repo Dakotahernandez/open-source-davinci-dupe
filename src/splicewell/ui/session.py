@@ -201,16 +201,19 @@ class EditorSession(QObject):
         return [c for t in tl.tracks for c in t.clips if c.id in self.selection] if tl else []
 
     def current_clip(self) -> Clip | None:
-        """What the inspector and grading work on: the selected clip, else the top one at the playhead."""
+        """What the inspector and grading work on: the selected clip, else the best one at the playhead.
+
+        With nothing selected that is the top clip with a picture of its own, since a title over a
+        shot is hardly ever what someone means to grade. Then an adjustment clip, then a title.
+        """
         sel = self.selected_clips()
         tl = self.timeline
         if sel or tl is None:
             return next((c for c in sel if c.kind != "subtitle"), None) if sel else None
-        for t in reversed(tl.video_tracks()):
-            for c in t.clips:
-                if c.start <= self.playhead < c.end and not t.muted:
-                    return c
-        return None
+        tracks = [t for t in tl.video_tracks() if not t.muted]
+        tracks = [t for t in tracks if t.solo] or tracks
+        here = [c for t in reversed(tracks) for c in t.clips if c.start <= self.playhead < c.end]
+        return min(here, key=lambda c: (not c.enabled, {"adjustment": 1, "title": 2}.get(c.kind, 0)), default=None)
 
     def update_clip(self, label: str, clip_id: str, fn: Callable[[Clip], Clip], merge: str | None = None) -> bool:
         from ..model.types import replace_clip

@@ -180,6 +180,23 @@ def missing_media(project: Project, tl: Timeline, start: int, end: int, _seen: f
     return list(dict.fromkeys(out))
 
 
+def grades_off(project: Project, tl: Timeline, start: int, end: int, _seen: frozenset[str] = frozenset()) -> list[str]:
+    """Names of what has a grade that is turned off and so exports without it. Compounds are looked into."""
+    out = [f"the timeline {tl.name}"] if tl.grade.nodes and not tl.grade.enabled else []
+    for t in tl.video_tracks():
+        if t.muted:
+            continue
+        for c in t.clips:
+            if not c.enabled or c.end <= start or c.start >= end:
+                continue
+            if c.grade.nodes and not c.grade.enabled:
+                out.append(c.name)
+            inner = project.timeline(c.timeline_id) if c.kind == "compound" else None
+            if inner is not None and inner.id not in _seen:
+                out += grades_off(project, inner, 0, inner.duration, _seen | {tl.id, inner.id})
+    return out
+
+
 def prepare(project: Project, timeline_id: str, s: ExportSettings, allow_missing: bool = False) -> Job:
     """Check everything that can be checked now. Raises ExportError (or ValueError for an empty timeline)."""
     tl = project.timeline(timeline_id)

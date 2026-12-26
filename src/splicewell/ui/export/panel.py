@@ -657,7 +657,7 @@ class ExportPanel(QWidget):
             return
 
         def work(_job):
-            first, total, seconds, missing, error = None, 0, 0.0, [], ""
+            first, total, seconds, missing, off, error = None, 0, 0.0, [], [], ""
             for _name, s in jobs:
                 try:
                     j = plan.prepare(project, tid, s, allow_missing=True)
@@ -668,7 +668,9 @@ class ExportPanel(QWidget):
                 total += plan.estimate_bytes(j)
                 seconds += j.seconds
                 missing += plan.missing_media(project, j.timeline, j.start, j.end)
-            return first, total, seconds, list(dict.fromkeys(missing)), error
+                if j.codec:
+                    off += plan.grades_off(project, j.timeline, j.start, j.end)
+            return first, total, seconds, list(dict.fromkeys(missing)), error, off
 
         self.services.jobs.run("Checking the export", work, lambda r: self._answer(turn, r), lambda m: self._answer(turn, None, m), quiet=True, own_thread=True)
 
@@ -676,7 +678,7 @@ class ExportPanel(QWidget):
         if not isValid(self) or turn != self._turn:  # the window may be gone by now
             return
         jobs = self.center.plan()
-        first, total, seconds, missing, error = result or (None, 0, 0.0, [], trouble)
+        first, total, seconds, missing, error, off = result or (None, 0, 0.0, [], trouble, [])
         skip = self.center.state.settings.skip_missing
         self.summary.setText(_describe(first) if first else "")
         self.summary.setVisible(first is not None)
@@ -686,8 +688,10 @@ class ExportPanel(QWidget):
         self.guess.setVisible(first is not None)
         text = error
         if not error and missing:
-            names = ", ".join(os.path.basename(m) for m in missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
-            text = f"{len(missing)} media file{'s are' if len(missing) > 1 else ' is'} missing: {names}."
+            text = f"{len(missing)} media file{'s are' if len(missing) > 1 else ' is'} missing: {_names([os.path.basename(m) for m in missing])}."
+        if not error and off:
+            note = f"The grade is turned off on {_names(list(dict.fromkeys(off)))}, and the export leaves it out too."
+            text = f"{text}\n{note}" if text else note
         self.warning.setText(text)
         self.warning.setStyleSheet(f"color: {color('danger' if error and result else 'accent').name()};")
         self.warning.setVisible(bool(text))
@@ -709,6 +713,10 @@ class ExportPanel(QWidget):
                 return
             keep = answer == "both"
         self.center.submit(now, keep)
+
+
+def _names(items: list[str]) -> str:
+    return ", ".join(items[:3]) + (f" and {len(items) - 3} more" if len(items) > 3 else "")
 
 
 def _html(t: str) -> str:

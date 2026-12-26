@@ -289,3 +289,12 @@ def test_drops_of_looks_and_sounds_on_the_timeline(panel, session):
     assert not drop("test tone", session.timeline.video_tracks()[1])
     assert drop("test tone", session.timeline.audio_tracks()[1])
     assert session.timeline.audio_tracks()[1].clips[0].kind == "generator"
+
+
+def test_no_two_picture_effects_share_a_name():
+    from collections import Counter
+
+    from splicewell.effects import registry
+
+    names = Counter(d.name for c in ("color", "stylize", "blur", "distort", "light", "key", "utility", "repair") for d in registry.all_effects(c))
+    assert [n for n, k in names.items() if k > 1] == []

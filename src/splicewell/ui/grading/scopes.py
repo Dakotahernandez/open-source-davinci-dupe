@@ -121,7 +121,8 @@ class ScopePane(QWidget):
     def _box(self) -> QRectF:
         r = self.area()
         if self.kind in SQUARE:
-            s = min(r.width(), r.height())
+            side = 14 if self.kind.startswith("vectorscope") else 0  # room for the letters beside the ring
+            s = min(r.width() - 2 * side, r.height())
             return QRectF(r.center().x() - s / 2, r.center().y() - s / 2, s, s)
         return r
 

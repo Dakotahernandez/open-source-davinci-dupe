@@ -164,7 +164,7 @@ You can change any of them in the app with **Keyboard shortcuts** in the Help me
 | Paste grade | Alt+V |
 | Reset node | Shift+Home |
 | Reset whole grade | Ctrl+Shift+Home |
-| Bypass grade | Shift+D |
+| Turn grade off | Shift+D |
 
 ## Clip/Multicam
 

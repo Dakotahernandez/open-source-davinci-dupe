@@ -255,11 +255,12 @@ def _posterize(img, p, ctx):
 
 
 register(EffectDef(
-    "color.posterize", "Posterise", "color",
+    "color.posterize", "Limit tones", "color",
     (ParamDef("levels", "Levels", "int", 6, 2, 64, 1),),
     cpu=_posterize,
     gpu=_gpu(_body("let n = max(2.0, round(p.levels)); x = min(floor(clamp(x, vec3f(0.0), vec3f(1.0)) * n), vec3f(n - 1.0)) / (n - 1.0);")),
     description="Leaves only a few steps in each channel",
+    tags=("posterise", "posterize", "levels", "banding"),
 ))
 
 

@@ -89,3 +89,17 @@ def test_choices_are_kept(panel, qtbot):
 def test_without_a_player_the_small_picture_is_measured(panel, qtbot):
     panel.show()
     qtbot.waitUntil(lambda: panel.panes[0].image is not None, timeout=3000)
+
+
+def test_letters_round_the_vectorscope_stay_inside(qtbot):
+    from splicewell.color import scopes as measure
+
+    for size in ((226, 340), (240, 200), (180, 300)):
+        w = scopes.ScopePane("vectorscope", lambda: None)
+        qtbot.addWidget(w)
+        w.resize(*size)
+        r = w._box()
+        for name, x, _y in measure.vector_marks(round(r.width())):
+            c = r.width() / 2
+            side = r.left() + x + (11 if x > c else -11)
+            assert 6 <= side <= size[0] - 6, (size, name)
