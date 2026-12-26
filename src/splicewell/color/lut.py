@@ -41,14 +41,6 @@ class Lut:
     def size(self) -> int:
         return len(self.cube) if self.cube is not None else len(self.shaper) if self.shaper is not None else 0
 
-    def describe(self) -> str:
-        parts = []
-        if self.shaper is not None:
-            parts.append(f"1D, {len(self.shaper)} steps")
-        if self.cube is not None:
-            parts.append(f"3D, {len(self.cube)} points a side")
-        return " and ".join(parts)
-
     def apply(self, rgb: np.ndarray) -> np.ndarray:
         """Values outside the table's input range are held at its edge, as LUT boxes do."""
         x = np.asarray(rgb, np.float32)

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QTimer
 from PySide6.QtWidgets import QWidget
 
 from ...model.params import Param
@@ -30,7 +30,6 @@ class Sync(QObject):
     """Refreshes rows on the session's signals: only visible ones, and at most 30 times a second
     while the playhead moves. One per session, see :func:`sync_for`."""
 
-    last_changed = Signal()
 
     def __init__(self, session):
         super().__init__(session)
@@ -83,7 +82,6 @@ class Sync(QObject):
     def set_last(self, last: LastParam) -> None:
         if last != self.last:
             self.last = last
-            self.last_changed.emit()
 
 
 def sync_for(session) -> Sync:

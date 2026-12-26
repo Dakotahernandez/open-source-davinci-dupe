@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from fractions import Fraction
 
 from PySide6.QtCore import QObject, Signal
 
@@ -904,7 +903,3 @@ def _count(n: int, word: str) -> str:
 
 def _kind_word(kind: str) -> str:
     return {"video": "picture", "audio": "sound"}.get(kind, kind)
-
-
-def seconds_text(frames: int, fps: Fraction) -> str:
-    return f"{float(frames / fps):.2f} s"

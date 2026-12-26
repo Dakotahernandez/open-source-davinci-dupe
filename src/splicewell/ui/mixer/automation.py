@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer
 
 from ...model.params import Animated, Keyframe, Param, evaluate
 from ..widgets.paths import update_owner
@@ -64,7 +64,6 @@ class _Pass:
 
 
 class Writer(QObject):
-    armed_changed = Signal()
 
     def __init__(self, session, services, parent: QObject | None = None):
         super().__init__(parent)
@@ -84,7 +83,6 @@ class Writer(QObject):
 
     def arm(self, tid: str, on: bool) -> None:
         (self.armed.add if on else self.armed.discard)(tid)
-        self.armed_changed.emit()
 
     @staticmethod
     def _field(tid: str, which: str) -> str:

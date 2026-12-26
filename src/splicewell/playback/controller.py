@@ -35,10 +35,8 @@ class Player(QObject):
     state_changed = Signal(bool)
     dropped = Signal(int)  # total since play began
     position_changed = Signal(int)
-    speed_changed = Signal(float)
     loop_changed = Signal(bool)
     quality_changed = Signal()
-    cached_changed = Signal()
     failed = Signal(str)
     _finished = Signal(object)
 
@@ -303,7 +301,6 @@ class Player(QObject):
         self._begin(Course(min(max(start, lo), hi - 1), lo, hi, Fraction(speed).limit_denominator(1000), self._loop))
         if speed != self.speed or not was:
             self.speed = speed
-            self.speed_changed.emit(speed)
         if not was:
             self.state_changed.emit(True)
         self.dropped.emit(0)
@@ -337,7 +334,6 @@ class Player(QObject):
         self.speed = 0.0
         back, self._return_to = self._return_to, None
         self.state_changed.emit(False)
-        self.speed_changed.emit(0.0)
         if back is not None:
             self._move(back)
         self._ask(self.position)
@@ -530,7 +526,6 @@ class Player(QObject):
                 self.advance()
             return
         if self._asked is None:
-            self.cached_changed.emit()
             return
         if job.frame == self._asked:
             pic = self.store.get(job.frame, job.size)

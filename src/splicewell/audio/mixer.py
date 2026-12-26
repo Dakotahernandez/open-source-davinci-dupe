@@ -54,10 +54,6 @@ def frame_to_sample(frame: int, tl: Timeline) -> int:
     return round(Fraction(frame) * tl.sample_rate / tl.fps)
 
 
-def sample_to_frame(sample: float, tl: Timeline) -> float:
-    return sample * float(tl.fps) / tl.sample_rate
-
-
 # ---------------------------------------------------------------- where clips start, end and overlap
 
 

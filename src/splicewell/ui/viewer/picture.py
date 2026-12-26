@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -38,7 +38,6 @@ class PictureView(QWidget):
     view_resized = Signal(int, int)  # device pixels the picture covers
     clicked = Signal(float, float)  # picture coordinates, when no overlay took the press
     double_clicked = Signal()
-    wipe_moved = Signal(float)
 
     def __init__(self, overlays: OverlayManager | None = None, parent: QWidget | None = None):
         super().__init__(parent)
@@ -326,7 +325,6 @@ class PictureView(QWidget):
         elif kind == "wipe":
             r = v.rect()
             self.wipe = min(max((pos.x() - r.x()) / r.width(), 0.0), 1.0)
-            self.wipe_moved.emit(self.wipe)
             self.update()
         elif kind == "overlay":
             self.overlays.move(*v.to_picture(pos), v, e.modifiers())
@@ -387,6 +385,3 @@ class PictureView(QWidget):
             if ov.key(e.key()):
                 return
         super().keyPressEvent(e)
-
-    def grab_area(self) -> QRect:
-        return self.view().rect().toRect()

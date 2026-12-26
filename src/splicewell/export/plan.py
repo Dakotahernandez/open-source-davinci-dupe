@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 import numpy as np
@@ -338,7 +338,3 @@ def split_ranges(tl: Timeline, mode: str) -> list[tuple[str, int, int]]:
         ends = [f for f, _ in cuts[1:]] + [total]
         return [(name or f"Section {i + 1}", f, e) for i, ((f, name), e) in enumerate(zip(cuts, ends, strict=True)) if e > f]
     return [("", 0, total)] if total else []
-
-
-def with_range(s: ExportSettings, start: int, end: int, path: str) -> ExportSettings:
-    return replace(s, start=start, end=end, path=path)

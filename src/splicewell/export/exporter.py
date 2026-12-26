@@ -73,7 +73,8 @@ def export(
     if renderer is None and job.codec is not None:
         own = MediaSource()
         renderer = make_renderer(own, adapter)
-    run = _Run(project, timeline_id, job, renderer, mixer.fork() if mixer else Mixer(), progress, cancelled, preview, say)
+    sound = mixer.fork() if mixer else Mixer()
+    run = _Run(project, timeline_id, job, renderer, sound, progress, cancelled, preview, say)
     try:
         while True:
             try:
@@ -91,6 +92,8 @@ def export(
     except (OSError, MemoryError) as e:
         raise ExportError(explain(e, s.path)) from e
     finally:
+        if mixer is None:
+            sound.source.close()
         if own is not None:
             close = getattr(renderer, "close", None)
             if close:

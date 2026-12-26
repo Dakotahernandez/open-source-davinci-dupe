@@ -82,7 +82,6 @@ class Documents(QObject):
     recent_changed = Signal()
     opened = Signal()  # a project was created or opened from here
     closed = Signal()  # go back to the welcome screen
-    saving_changed = Signal(bool)
 
     def __init__(self, session: EditorSession, services: Services, window: QWidget | None = None):
         super().__init__(window)
@@ -288,7 +287,6 @@ class Documents(QObject):
             self._again = path  # saved again as soon as this one is done
             return True
         self._saving = True
-        self.saving_changed.emit(True)
 
         def work(_job):
             with self._io:
@@ -296,7 +294,6 @@ class Documents(QObject):
 
         def after():
             self._saving = False
-            self.saving_changed.emit(False)
             again, self._again = self._again, None
             if again and self.session.dirty:
                 self._write(again, False)

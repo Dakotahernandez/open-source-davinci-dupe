@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
@@ -201,7 +201,3 @@ def free_path(path: str, taken: Iterable[str] = ()) -> str:
 
 def extension(s: ExportSettings) -> str:
     return enc.container(s.container).ext
-
-
-def with_size(s: ExportSettings, w: int, h: int) -> ExportSettings:
-    return replace(s, width=w, height=h, short_side=0)
