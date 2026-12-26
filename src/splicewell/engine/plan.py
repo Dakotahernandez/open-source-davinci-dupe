@@ -6,8 +6,10 @@ CPU and the GPU renderer take the same plan, and so do the preview and the expor
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from fractions import Fraction
+from math import floor
 from typing import Any
 
 from ..effects import registry
@@ -68,7 +70,10 @@ class LayerPlan:
     media_kind: str = ""
     time: Fraction = Fraction(0)  # source seconds
     native: tuple[int, int] = (0, 0)  # upright size of the source file's picture
-    retime: str = "nearest"
+    source_fps: Fraction = Fraction(0)  # of the source file, 0 when it does not matter (stills)
+    speed: float = 1.0  # source seconds passing in one timeline second, right here
+    opaque: bool = False  # the source file has no transparency
+    retime: str = "nearest"  # "nearest" | "blend" | "flow"
     generator: FxPlan | None = None
     group: FramePlan | None = None
     effects: tuple[FxPlan, ...] = ()
@@ -88,6 +93,9 @@ class TransitionPlan:
     progress: float
     a: LayerPlan | None
     b: LayerPlan | None
+    frame: int = 0  # frames since the transition's start
+    duration: int = 1
+    seed: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +170,13 @@ def _transform(clip: Clip, f: float) -> TransformPlan:
     )
 
 
+def _seed(id: str) -> int:
+    try:
+        return int(id[:8], 16)
+    except ValueError:
+        return 0
+
+
 def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxies: bool = False, depth: int = 0) -> LayerPlan | None:
     """The layer for ``clip`` at absolute timeline ``frame``, which may lie in its handles."""
     f = frame - clip.start
@@ -173,7 +188,7 @@ def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxi
     common = dict(
         clip_id=clip.id, effects=fx_plans(clip.effects, f), grade=grade_plan(clip.grade, f),
         transform=_transform(clip, f), opacity=opacity, blend=clip.blend_mode, frame=f, duration=clip.duration,
-        seed=int(clip.id[:8], 16) if all(ch in "0123456789abcdef" for ch in clip.id[:8]) and clip.id else 0,
+        seed=_seed(clip.id),
     )
     if clip.kind == "adjustment":
         return LayerPlan(source="adjustment", **common)
@@ -186,13 +201,16 @@ def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxi
         if inner is None or depth > 8:
             return None
         t = source_time(clip, f, tl.fps)
-        return LayerPlan(source="group", group=plan_frame(project, inner.id, int(t * inner.fps), use_proxies, depth + 1), **common)
+        return LayerPlan(source="group", group=plan_frame(project, inner.id, floor(t * inner.fps + Fraction(1, 1000)), use_proxies, depth + 1), **common)
     item = project.media_item(clip.media_id)
     if item is None or item.video is None:
         return None
     path = item.proxy_path if use_proxies and item.proxy_path else item.path
+    moving = item.kind != "image"
     return LayerPlan(source="media", path=path, media_id=item.id, media_kind=item.kind,
-                     native=(item.video.width, item.video.height), time=source_time(clip, f, tl.fps), retime=clip.retime_quality, **common)
+                     native=(item.video.width, item.video.height), time=source_time(clip, f, tl.fps) if moving else Fraction(0),
+                     source_fps=item.video.fps if moving else Fraction(0), speed=float(evaluate(clip.speed, f)),
+                     opaque=not item.video.has_alpha, retime=clip.retime_quality if moving else "nearest", **common)
 
 
 def _track_item(project, tl, track: Track, frame: int, use_proxies: bool, depth: int):
@@ -203,11 +221,14 @@ def _track_item(project, tl, track: Track, frame: int, use_proxies: bool, depth:
             pa = layer_plan(project, tl, a, frame, use_proxies, depth) if a else None
             pb = layer_plan(project, tl, b, frame, use_proxies, depth) if b else None
             inst = EffectInstance(tr.type, tr.params)
-            return TransitionPlan(tr.type, registry.resolve(inst, frame - tr.start), (frame - tr.start + 1) / (tr.duration + 1), pa, pb)
-    for c in track.clips:
-        if c.start <= frame < c.end:
-            return layer_plan(project, tl, c, frame, use_proxies, depth) if c.enabled else None
-    return None
+            if pa is None and pb is None:
+                return None
+            f = frame - tr.start
+            return TransitionPlan(tr.type, registry.resolve(inst, f), (f + 1) / (tr.duration + 1), pa, pb, f, tr.duration, _seed(tr.id))
+    i = bisect_right(track.clips, frame, key=lambda c: c.start) - 1
+    if i < 0 or frame >= track.clips[i].end or not track.clips[i].enabled:
+        return None
+    return layer_plan(project, tl, track.clips[i], frame, use_proxies, depth)
 
 
 def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool = False, depth: int = 0) -> FramePlan:

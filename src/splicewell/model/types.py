@@ -14,6 +14,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import lru_cache
+from math import floor
 from typing import Any
 
 from .params import Animated, Param, evaluate
@@ -342,6 +344,35 @@ def replace_clip(tl: Timeline, clip: Clip) -> Timeline:
     return tl
 
 
+@lru_cache(4096)
+def _speed_block(speed: Animated, block: int) -> tuple[float, tuple[float, ...]]:
+    """Sum of the speeds before the block of 256 frames, and the running sums inside it."""
+    before = 0.0
+    if block > 0:
+        prev, inside = _speed_block(speed, block - 1)
+        before = prev + inside[-1]
+    acc, sums = 0.0, [0.0]
+    for f in range(block * 256, block * 256 + 256):
+        acc += evaluate(speed, f)
+        sums.append(acc)
+    if block < 0:
+        after = 0.0 if block == -1 else _speed_block(speed, block + 1)[0]
+        before = after - acc
+    return before, tuple(sums)
+
+
+def _speed_sum(speed: Animated, frame: int) -> float:
+    """Source frames passed from the clip's start to ``frame``. Remembered, since a ramp is asked for every frame."""
+    block = frame // 256
+    # Walk up in steps, so that a jump far into a long clip does not nest too deep.
+    for b in range(200, block, 200):
+        _speed_block(speed, b)
+    for b in range(-200, block, -200):
+        _speed_block(speed, b)
+    before, sums = _speed_block(speed, block)
+    return before + sums[frame - block * 256]
+
+
 def source_time(clip: Clip, frame: float, fps: Fraction) -> Fraction:
     """Source seconds shown at ``frame`` frames after the clip's start.
 
@@ -351,13 +382,7 @@ def source_time(clip: Clip, frame: float, fps: Fraction) -> Fraction:
         return clip.source_in + Fraction(frame).limit_denominator(1000000) / fps * Fraction(
             clip.speed
         ).limit_denominator(100000)
-    whole = int(frame)
-    acc = 0.0
-    if whole >= 0:
-        for f in range(whole):
-            acc += evaluate(clip.speed, f)
-    else:
-        for f in range(whole, 0):
-            acc -= evaluate(clip.speed, f)
+    whole = floor(frame)
+    acc = _speed_sum(clip.speed, whole)
     acc += (frame - whole) * evaluate(clip.speed, whole)
     return clip.source_in + Fraction(acc).limit_denominator(1000000) / fps
