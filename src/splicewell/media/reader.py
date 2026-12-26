@@ -103,6 +103,7 @@ class VideoReader:
         self._eof = False
         self._head = False  # the first picture in _buf is the first of the file
         self._keep = self._normal = 3
+        self._most = 0
         self._forward = 0  # requests in a row that moved ahead
         self._last = Fraction(-1)
         self._skip_to: int | None = None
@@ -111,28 +112,17 @@ class VideoReader:
 
     @property
     def weight(self) -> int:
-        """About how many bytes the decoder holds: the pictures it refers back to and one for each thread."""
+        """About how many bytes the decoder holds: the pictures it refers back to, one for each thread, and as many as
+        ever waited here at once. It keeps the memory of those for as long as it is open, so running backwards costs."""
         fmt = self.ctx.pix_fmt or ""
         deep = 2 if any(d in fmt for d in ("10", "12", "16", "p010")) else 1
         chroma = 3 if "444" in fmt or "rgb" in fmt or "gbr" in fmt else 2 if "422" in fmt else 1.5
-        return int(self.ctx.width * self.ctx.height * chroma * deep * (8 + self.ctx.thread_count))
+        return int(self.ctx.width * self.ctx.height * chroma * deep * (8 + self.ctx.thread_count + self._most))
 
     def close(self) -> None:
         self._buf.clear()
         self._it = None
         self.container.close()
-
-    @property
-    def held(self) -> int:
-        """Bytes of the pictures waiting here."""
-        return len(self._buf) * self._bytes_each() if self._buf else 0
-
-    def let_go(self) -> None:
-        """Drop the waiting pictures but keep the file open. The next picture needs a seek."""
-        self._buf.clear()
-        self._it = None
-        self.ctx.flush_buffers()  # else the decoder keeps their memory for itself
-        self._keep = self._normal
 
     # ---- packets to pictures
     def _packets(self, first):
@@ -189,6 +179,7 @@ class VideoReader:
         if self._normal == 3:
             self._normal = max(4, min(9, FORWARD_BYTES // self._bytes_each()))
             self._keep = max(self._keep, self._normal)
+        self._most = max(self._most, len(self._buf))
         while len(self._buf) > self._keep:
             self._buf.popleft()
             self._head = False
@@ -368,8 +359,6 @@ class StillReader:
     """One picture, kept decoded while it is in use."""
 
     eps = Fraction(0)
-    held = 0
-
     def __init__(self, path: str):
         self.path = path
         self.used = 0.0
@@ -400,8 +389,6 @@ def load_still(path: str, reading: Reading | None = None) -> tuple[av.VideoFrame
 
 class SequenceReader:
     """Numbered pictures. In a gap, the picture before it stays."""
-
-    held = 0
 
     def __init__(self, path: str, rate: Fraction):
         self.path = path
@@ -656,7 +643,6 @@ class MediaSource:
             if not self._closed and gen == self._gen.get(path, 0) and self._open <= self._max_open:
                 self._idle.setdefault(path, []).append(reader)
                 doomed = self._too_heavy(reader)
-                self._thin()
             else:
                 self._open -= 1
                 doomed = [reader]
@@ -677,16 +663,6 @@ class MediaSource:
                 total -= w
                 out.append(r)
         return out
-
-    def _thin(self) -> None:
-        """Readers that ran backwards hold many pictures. Those unused for longest let go when it adds up."""
-        rest = sorted((r for rs in self._idle.values() for r in rs if r.held), key=lambda r: r.used, reverse=True)
-        total = 0
-        for i, r in enumerate(rest):
-            total += r.held
-            if i and total > self._limit // 4:
-                total -= r.held
-                r.let_go()
 
     # ---- ahead of time
     def prefetch(self, path: str, kind: str, times, max_size: tuple[int, int] | None = None) -> None:

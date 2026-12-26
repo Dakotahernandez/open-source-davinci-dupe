@@ -74,9 +74,17 @@ class Services:
             follow_settings(self)
             show_proxies_as_job(self)
             self._tidy = QTimer(interval=10000)
-            self._tidy.timeout.connect(memory.give_back)
-            if memory.useful:
-                self._tidy.start()
+            self._tidy.timeout.connect(self._look_after)
+            self._told = ""
+            self._tidy.start()
+
+    def _look_after(self) -> None:
+        """Every ten seconds: hand memory back, and say it when the graphics card was given up on."""
+        memory.give_back()
+        failure = getattr(self.renderer.ready_inner, "failure", "")
+        if failure and failure != self._told:
+            self.notify(failure, "warn")
+        self._told = failure
 
     def transport(self):
         """The player that playback commands act on: the source viewer's while it has the keyboard."""

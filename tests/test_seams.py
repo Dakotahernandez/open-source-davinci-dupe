@@ -102,22 +102,22 @@ def test_reader_is_given_back_after_an_unexpected_error(clips, monkeypatch):
         src.close()
 
 
-def test_idle_readers_hold_few_pictures(tmp_path, clips):
-    """A reader that ran backwards keeps many pictures for the next step back. Many such readers must not add up."""
-    paths = []
-    for i in range(6):
-        paths.append(str(tmp_path / f"{i}.mp4"))
-        os.link(clips["a"], paths[-1])
-    src = MediaSource(cache_bytes=1)
-    src._limit = 40 * 320 * 180 * 3 // 2 * 4  # room for 40 pictures in the readers
+def test_files_played_backwards_do_not_fill_the_memory(tmp_path, clips):
+    """A decoder keeps the memory of every picture that ever waited in it, until it is closed."""
+    src = MediaSource()
     try:
-        for p in paths:
-            for i in (40, 39, 38, 37):
-                src.picture(p, "video", Fraction(i, 24))
+        for i in range(12):
+            p = str(tmp_path / f"{i}.mp4")
+            os.link(clips["a"], p)
+            for k in (40, 39, 38):
+                assert read_number(src.picture(p, "video", Fraction(k, 24))) == k
         idle = [r for rs in src._idle.values() for r in rs]
-        assert len(idle) == 6 and sum(r.held for r in idle) <= src._limit // 4
-        assert read_number(src.picture(paths[0], "video", Fraction(36, 24))) == 36
-        assert read_number(src.picture(paths[0], "video", Fraction(20, 24))) == 20
+        assert min(r._most for r in idle) > 4
+        src._limit = 0  # so that the least it allows, 256 MB, counts
+        for r in idle:
+            r._most = 1000
+        src.picture(p, "video", Fraction(37, 24))
+        assert src._open < 6
     finally:
         src.close()
 
@@ -152,6 +152,18 @@ def test_cache_setting_reaches_every_cache_once(services, clips):
     services.settings.set("playback.cache_mb", 400)
     assert calls == [200 << 20]
     assert services.renderer.limit == 100 << 20
+
+
+def test_the_person_hears_when_the_graphics_card_is_given_up(services, clips):
+    services.attach(EditorSession(project_with([clips["a"]], 24)[0]))
+    said = []
+    services.notify = lambda text, level="warn", *a: said.append(text)
+    services.renderer.inner.failure = ""
+    services._look_after()
+    services.renderer.inner.failure = "The graphics card stopped working"
+    services._look_after()
+    services._look_after()
+    assert said == ["The graphics card stopped working"]
 
 
 def test_a_slider_on_thousands_of_clips(qtbot):

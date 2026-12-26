@@ -116,6 +116,11 @@ class CachedRenderer:
             self._ready.set()
 
     @property
+    def ready_inner(self) -> Renderer | None:
+        """The renderer inside, or None while it is being made."""
+        return self._inner
+
+    @property
     def inner(self) -> Renderer:
         self._ready.wait()
         if self._inner is None:
