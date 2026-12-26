@@ -102,7 +102,7 @@ def move_clips(tl: Timeline, ids: Iterable[str], dframes: int, dtrack: int = 0, 
     for tid in {t for t, _ in moving.values()}:
         w.swap(tid, {i: None for i, (t, _) in moving.items() if t == tid})
     if mode == "insert":
-        touched = _touched(w, set(to) | set(to.values()), min(s0, s0 + dframes), max(e0, e0 + dframes), moving)
+        touched = _touched(w, set(to) | set(to.values()), min(s0, s0 + dframes))
         at = s0 + dframes
         for a, b in w.close_holes(list(moving.values()), only=touched):
             at = at if at <= a else max(a, at - (b - a))
@@ -117,11 +117,11 @@ def move_clips(tl: Timeline, ids: Iterable[str], dframes: int, dtrack: int = 0, 
     return w.done()
 
 
-def _touched(w: Work, tracks: set[str], f0: int, f1: int, moving: Mapping) -> set[str]:
-    """The tracks a reorder has to work on: its own, and those holding linked clips it shifts."""
+def _touched(w: Work, tracks: set[str], frame: int) -> set[str]:
+    """The tracks to ripple when others are left alone: these, and those of clips linked to theirs after ``frame``."""
     tracks = set(tracks)
     while True:
-        links = {c.link_id for t in tracks for c in w.clips[t] if c.link_id and c.end > f0 and c.start < f1}
+        links = {c.link_id for t in tracks for c in w.clips[t] if c.link_id and c.end > frame}
         more = {t.id for t in w.tracks if t.id not in tracks and not t.locked and any(c.link_id in links for c in w.clips[t.id])}
         if not more:
             return tracks
@@ -147,6 +147,11 @@ def trim(tl: Timeline, clip_id: str, edge: str, dframes: int, ripple: bool = Fal
     group = w.find((clip_id,), linked)
     if clip_id not in group or edge not in ("in", "out"):
         return tl
+    whole, group = group, _outermost(group, clip_id, edge)
+    if ripple and edge == "in" and len(group) == 1 < len({t for t, _ in whole.values()}):
+        # An inner piece that starts later in its source leaves the sound it was cut over.
+        tid, c = group[clip_id]
+        group = {clip_id: (tid, replace(c, link_id=""))}
     lo, hi = -BIG, BIG
     for tid, c in group.values():
         head, tail = handles(c, tl.fps, source_len)
@@ -181,6 +186,18 @@ def trim(tl: Timeline, clip_id: str, edge: str, dframes: int, ripple: bool = Fal
     if ripple:
         w.ripple(main.end, d, ends, skip=group)
     return w.done()
+
+
+def _outermost(group: dict[str, tuple[str, Clip]], clip_id: str, edge: str) -> dict[str, tuple[str, Clip]]:
+    """One clip for each track. When a linked picture was cut in pieces over one sound, a trim of the
+    sound's end belongs to the last piece, and a trim inside the picture leaves the sound alone."""
+    pick: dict[str, tuple[str, Clip]] = {}
+    for tid, c in group.values():
+        k = pick.get(tid)
+        if k is None or (c.start < k[1].start if edge == "in" else c.end > k[1].end):
+            pick[tid] = (tid, c)
+    out = {c.id: (tid, c) for tid, c in pick.values()}
+    return out if clip_id in out else {clip_id: group[clip_id]}
 
 
 def roll(tl: Timeline, clip_a: str, clip_b: str, dframes: int, linked: bool = True, source_len: Sources = None) -> Timeline:
@@ -248,34 +265,35 @@ def slide(tl: Timeline, clip_id: str, dframes: int, linked: bool = True, source_
     group = w.find((clip_id,), linked)
     if clip_id not in group:
         return tl
-    lo, hi, around = -BIG, BIG, {}
+    lo, hi = -BIG, BIG
+    before, after = [], []  # neighbours that give way
     for tid, c in group.values():
         a, b = w.neighbours(tid, c)
         lo = max(lo, -c.start)
-        a_end, b_start = a.end if a else 0, b.start if b else BIG
-        touch_a, touch_b = a is not None and a_end == c.start, b is not None and b_start == c.end
-        if touch_a:
-            tail = handles(a, tl.fps, source_len)[1]
-            lo, hi = max(lo, 1 - a.duration), min(hi, BIG if tail is None else tail)
-        else:
-            lo = max(lo, a_end - c.start)
-        if touch_b:
-            head = handles(b, tl.fps, source_len)[0]
-            lo, hi = max(lo, -BIG if head is None else -head), min(hi, b.duration - 1)
-        else:
-            hi = min(hi, b_start - c.end)
-        around[c.id] = (a if touch_a else None, b if touch_b else None)
+        if a and a.id not in group:
+            if a.end == c.start:
+                before.append((tid, a.id))
+                tail = handles(a, tl.fps, source_len)[1]
+                lo, hi = max(lo, 1 - a.duration), min(hi, BIG if tail is None else tail)
+            else:
+                lo = max(lo, a.end - c.start)
+        if b and b.id not in group:
+            if b.start == c.end:
+                after.append((tid, b.id))
+                head = handles(b, tl.fps, source_len)[0]
+                lo, hi = max(lo, -BIG if head is None else -head), min(hi, b.duration - 1)
+            else:
+                hi = min(hi, b.start - c.end)
     d = _limit(int(dframes), lo, hi)
     if d == 0:
         return tl
-    for tid, c in group.values():
-        a, b = around[c.id]
-        new = {c.id: replace(c, start=c.start + d)}
-        if a:
-            new[a.id] = trim_tail(a, d)
-        if b:
-            new[b.id] = trim_head(b, d, tl.fps, is_endless(b, source_len))
-        w.swap(tid, new)
+    for tid in {t for t, _ in group.values()}:
+        w.swap(tid, {i: replace(c, start=c.start + d) for i, (t, c) in group.items() if t == tid})
+    for tid, i in before:
+        w.swap(tid, {i: trim_tail(w.find((i,))[i][1], d)})
+    for tid, i in after:
+        b = w.find((i,))[i][1]
+        w.swap(tid, {i: trim_head(b, d, tl.fps, is_endless(b, source_len))})
     return w.done()
 
 
@@ -347,14 +365,14 @@ def close_gap(tl: Timeline, track_id: str, frame: int) -> Timeline:
     mine = {c.link_id for c in cs if c.link_id and c.start >= g1}
     busy = []
     for t in w.ripple_tracks((track_id,)):
-        if t != track_id and any(c.start >= g1 for c in w.clips[t]):
+        if t != track_id and any(c.start >= g1 or (c.end > g1 and c.link_id in mine) for c in w.clips[t]):
             busy += [(c.start, c.end) for c in w.clips[t] if c.start < g1 and c.end > g0 and c.link_id not in mine]
     free = subtract_ranges((g0, g1), busy)
     if free:
         for a, b in reversed(free):
             w.ripple(b, a - b, (track_id,))
         return w.done()
-    partners = {t.id for t in w.tracks if not t.locked and any(c.link_id in mine for c in w.clips[t.id])} | {track_id}
+    partners = _touched(w, {track_id}, g1)
     if any(c.start < g1 and c.end > g0 and c.link_id not in mine for t in partners for c in w.clips[t]):
         return tl
     w.ripple(g1, g0 - g1, (track_id,), only=partners)
@@ -568,25 +586,83 @@ def set_speed(tl: Timeline, clip_id: str, speed: Param, ripple: bool = False, li
     """
     w = Work(tl)
     group = w.find((clip_id,), linked)
-    if clip_id not in group:
-        return tl
     group = {i: x for i, x in group.items() if x[1].kind in ("media", "compound")}
     if clip_id not in group or all(c.speed == speed for _, c in group.values()):
         return tl
-    ends = {tid: c.end for tid, c in group.values()}
-    main = group[clip_id][1]
-    delta = 0
-    for tid, c in group.values():
-        n = _respeed(c, speed, tl.fps)
-        after = w.neighbours(tid, c)[1]
-        if not ripple and after and n.end > after.start:
-            n = trim_tail(n, after.start - n.end)
-        if c.id == clip_id:
-            delta = n.duration - c.duration
-        w.swap(tid, {c.id: n})
+    tracks: dict[str, list[Clip]] = {}
+    for tid, c in sorted(group.values(), key=lambda x: x[1].start):
+        tracks.setdefault(tid, []).append(c)
+    for tid, cs in tracks.items():  # something else sits between two linked pieces: they cannot stay in step
+        if any(cs[0].start < c.start < cs[-1].start and c.id not in group for c in w.clips[tid]):
+            home, main = group[clip_id]
+            main = replace(main, link_id="")
+            group, tracks = {clip_id: (home, main)}, {home: [main]}
+            break
+    home = group[clip_id][0]
+    main = tracks[home][0]
+    lead = _respeed(main, speed, tl.fps)
+    new = {i: lead if c is main else _respeed_with(c, main, lead, speed, tl.fps) for i, (_, c) in group.items()}
+    shift = main.start - min(new[c.id].start for c in tracks[home])
+    delta = max(new[c.id].end for c in tracks[home]) + shift - tracks[home][-1].end
+    for tid, cs in tracks.items():
+        floor_at, stop = w.neighbours(tid, cs[0])[0], w.neighbours(tid, cs[-1])[1]
+        floor_at = floor_at.end if floor_at else 0
+        stop = stop.start + (delta if ripple else 0) if stop else BIG
+        out: dict[str, Clip | None] = {}
+        for c in sorted((new[c.id] for c in cs), key=lambda c: c.start):
+            n = replace(c, start=c.start + shift)
+            if n.start < floor_at < n.end:
+                n = trim_head(n, floor_at - n.start, tl.fps)
+            if n.start < stop < n.end:
+                n = trim_tail(n, stop - n.end)
+            if n.start < floor_at or n.end > stop:  # no room for it beside its new partner: it stays, unlinked
+                n = replace(group[n.id][1], link_id="") if len(cs) == 1 else None
+            out[n.id if n else c.id] = n
+            floor_at = n.end if n else floor_at
+        w.swap(tid, out)
     if ripple and delta:
-        w.ripple(main.end, delta, ends, skip=group)
+        w.ripple(tracks[home][-1].end, delta, {tid: cs[-1].end for tid, cs in tracks.items()}, skip=group)
     return w.done()
+
+
+def _respeed_with(c: Clip, main: Clip, lead: Clip, speed: Param, fps: Fraction) -> Clip:
+    """A linked clip's new place and source, so that it stays in step with ``main``, now ``lead``.
+
+    Sound that starts before its picture still does, by an amount that fits the new speed.
+    """
+    if c.speed != main.speed or isinstance(c.speed, Animated) or c.speed == 0 or speed == 0:
+        return _respeed(c, speed, fps)
+    # On the main clip's clock: where this clip's source starts and ends.
+    shift = source_time(c, main.start - c.start, fps) - main.source_in
+    lo, hi = (x - shift for x in source_range(c, fps))
+    m_lo, m_hi = source_range(main, fps)
+    if (lo, hi) == (m_lo, m_hi):
+        n = _respeed(c, speed, fps)
+        return replace(n, start=lead.start, source_in=lead.source_in + shift)
+    back = float(evaluate(speed, 0)) < 0
+    near, far = ((m_hi - hi), (m_hi - lo)) if back else ((lo - m_lo), (hi - m_lo))
+    n0 = _frames_for(speed, near * fps)
+    n1 = max(n0 + 1, _frames_for(speed, far * fps))
+    k = (n1 - n0) / c.duration
+    n = map_keys(c, lambda a: a.scaled(k), speed=False)
+    n = replace(n, markers=tuple(replace(m, frame=round(m.frame * k)) for m in n.markers))
+    sp = speed.shifted(-n0) if isinstance(speed, Animated) else speed
+    return clamp_fades(replace(n, start=lead.start + n0, duration=n1 - n0, speed=sp, source_in=source_time(lead, n0, fps) + shift))
+
+
+def _frames_for(speed: Param, dist: Fraction) -> int:
+    """Frames it takes to play ``dist`` normal-speed frames of source, counted from the clip's start."""
+    if not isinstance(speed, Animated):
+        x = dist / abs(Fraction(speed).limit_denominator(100000))
+        return floor(x + SLACK) if x >= 0 else -floor(-x + SLACK)
+    n, used = 0, 0.0
+    while abs(n) < 1_000_000:
+        v = abs(float(evaluate(speed, n if dist >= 0 else n - 1)))
+        if used + v > abs(dist) + SLACK or v == 0:
+            break
+        used += v
+        n += 1 if dist >= 0 else -1
+    return n
 
 
 def _respeed(c: Clip, speed: Param, fps: Fraction) -> Clip:
@@ -608,8 +684,8 @@ def _respeed(c: Clip, speed: Param, fps: Fraction) -> Clip:
         dur, src = c.duration, c.source_in
     else:
         s = abs(Fraction(speed).limit_denominator(100000))
-        dur = c.duration if frozen else max(1, floor(span / s + Fraction(1, 2)))
-        src = hi - s / fps if speed < 0 else lo
+        dur = c.duration if frozen else max(1, floor(span / s + SLACK))
+        src = max(Fraction(0), hi - s / fps) if speed < 0 else lo
         if frozen:
             src = c.source_in
     if dur != c.duration:

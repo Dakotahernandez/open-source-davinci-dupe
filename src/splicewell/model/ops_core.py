@@ -7,6 +7,7 @@ settling the transitions. Nothing here is shared between calls, so the public fu
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from fractions import Fraction
@@ -369,6 +370,8 @@ class Work:
             out, run_over = [], []
             for c in sorted((c for c in self.clips[t] if c.id in m), key=lambda c: c.start):
                 n = replace(c, start=c.start + delta)
+                if n.start < 0:
+                    n = trim_head(n, -n.start, self.fps, is_endless(c))
                 if delta < 0 and n.start < wall:
                     if n.end > wall:
                         n = trim_head(n, wall - n.start, self.fps, is_endless(c))
@@ -447,19 +450,55 @@ class Work:
                 if c.link_id:
                     begin[c.link_id] = max(begin.get(c.link_id, 0), c.start)
                     finish[c.link_id] = min(finish.get(c.link_id, BIG), c.end)
-        closed = []
-        for r0, r1 in reversed(holes):
-            busy = []
-            for t in direct:
-                for c in self.clips[t]:
-                    if c.start < r1 and c.end > r0 and not (
+        busy: list[tuple[int, int]] = []
+        for t in direct:
+            for c in self.clips[t]:
+                i = bisect_right(holes, (c.start, BIG)) - 1
+                for r0, r1 in holes[max(i, 0):]:
+                    if r0 >= c.end:
+                        break
+                    if c.start < r1 and not (
                         c.link_id and ((c.end > r1 and begin[c.link_id] >= r1) or (c.start < r0 and finish[c.link_id] <= r0))
                     ):
-                        busy.append((c.start, c.end))
-            for a, b in reversed(subtract_ranges((r0, r1), busy)):
+                        busy.append((max(c.start, r0), min(c.end, r1)))
+        busy.sort()
+        ranges = []
+        for h in holes:
+            i = bisect_right(busy, h)
+            ranges += subtract_ranges(h, busy[bisect_right(busy, (h[0], -1)):max(i, bisect_right(busy, (h[1], -1)))])
+        if not self._close_plain(ranges, direct, only):
+            for a, b in reversed(ranges):
                 self.ripple(b, a - b, direct, only=only)
-                closed.append((a, b))
-        return closed
+        return ranges[::-1]
+
+    def _close_plain(self, ranges: list[tuple[int, int]], direct: set[str], only: set[str] | None) -> bool:
+        """Close many empty ranges in one pass. False, with nothing done, when any clip is in the way."""
+        ends = [b for _, b in ranges]
+        gone = [0]
+        for a, b in ranges:
+            gone.append(gone[-1] + b - a)
+        by: dict[str, dict[str, int]] = {}
+        links: dict[str, int] = {}
+        for t in self.ripple_tracks(direct, only):
+            moves = by[t] = {}
+            last = max((c.start for c in self.clips[t]), default=0)
+            for c in self.clips[t]:
+                i = bisect_right(ends, c.start)
+                if i < len(ranges) and ranges[i][0] < c.end and (c.link_id or c.start != last):
+                    return False
+                if c.link_id and links.setdefault(c.link_id, gone[i]) != gone[i]:
+                    return False
+                if gone[i]:
+                    moves[c.id] = gone[i]
+        self.relink()
+        for t, moves in by.items():
+            if moves:
+                self.clips[t] = [replace(c, start=c.start - moves[c.id]) if c.id in moves else c for c in self.clips[t]]
+                for a, b in reversed(ranges):
+                    self._move_automation(t, a, b, a - b)
+        for a, b in reversed(ranges):
+            self.move_marks(a, b, a - b)
+        return True
 
     def _move_automation(self, tid: str, r0: int, r1: int, delta: int) -> None:
         t = self.track(tid)
