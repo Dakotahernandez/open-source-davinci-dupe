@@ -399,17 +399,16 @@ class Qualifier(QWidget):
     def __init__(self, target: GradeTarget):
         super().__init__()
         self.target = target
-        self.overlays = getattr(target.services, "overlays", None)
+        from .picker import picker_for
+
         top = QHBoxLayout()
         top.setSpacing(2)
         self.pickers: dict[str, QToolButton] = {}
-        if hasattr(self.overlays, "pick_color"):
-            for how, glyph, tip in (("set", "eyedropper", "Pick a colour in the viewer"), ("add", "add", "Add a colour to the range"),
-                                    ("cut", "minus", "Take a colour out of the range")):
-                b = tool_button(glyph, tip, lambda how=how: self.pick(how), checkable=True)
-                self.pickers[how] = b
-                top.addWidget(b)
-            self.overlays.picking_changed.connect(self._picking)
+        for how, glyph, tip in (("set", "eyedropper", "Pick a colour in the viewer. Drag to take in more"),
+                                ("add", "pick_add", "Add a colour to the range"), ("cut", "pick_cut", "Take a colour out of the range")):
+            b = self.pickers[how] = picker_for(target).button(glyph, tip, lambda rgb, how=how: self.picked(how, rgb))
+            b.pressed.connect(self._fresh)
+            top.addWidget(b)
         self.matte = MatteBar(target)
         self.keys = KeyNav()
         self.keys.toggled.connect(lambda: target.toggle_key(QUALIFIER, self._keyed()))
@@ -440,7 +439,7 @@ class Qualifier(QWidget):
         lay.addSpacing(4)
         lay.addWidget(self.grid)
         lay.addStretch(1)
-        self._how = ""
+        self._started = False
 
     @staticmethod
     def _keyed() -> list[str]:
@@ -455,27 +454,19 @@ class Qualifier(QWidget):
         if done:
             self.target.session.end_merge()
 
-    def pick(self, how: str) -> None:
-        if self._how == how:
-            self.overlays.cancel_pick()
-            return
-        self.overlays.cancel_pick()
-        self._how = how
-        for k, b in self.pickers.items():
-            b.setChecked(k == how)
-        self.overlays.pick_color(lambda rgb: self.picked(how, rgb))
-
-    def _picking(self, on: bool) -> None:
-        if not on:
-            self._how = ""
-            for b in self.pickers.values():
-                b.setChecked(False)
+    def _fresh(self) -> None:
+        self._started = False
 
     def picked(self, how: str, rgb) -> None:
+        """The first colour of a drag sets the range, the rest of the drag widens it."""
         old = self.values()
-        new = range_from_color(rgb) if how == "set" else widen(old, rgb) if how == "add" else narrow(old, rgb)
+        if how == "set" and not self._started:
+            new = range_from_color(rgb)
+        else:
+            new = narrow(old, rgb) if how == "cut" else widen(old, rgb)
+        self._started = True
         if new:
-            self.target.set(QUALIFIER, new, "Pick colour")
+            self.target.set(QUALIFIER, new, "Pick colour", merge="grade.pick")
 
     def refresh(self) -> None:
         t = self.target

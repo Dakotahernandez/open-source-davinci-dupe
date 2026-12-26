@@ -27,6 +27,7 @@ from ..icons import icon
 from ..theme import color
 from . import glyphs  # noqa: F401  (adds the icons)
 from .fields import FieldGrid
+from .picker import before_primaries, neutral_balance, picker_for
 from .secondary import tool_button
 from .target import GradeTarget, target_for
 from .wheels import PRIMARY, RANGES, WheelRow
@@ -38,7 +39,7 @@ ADJUST = (("contrast", "Contrast"), ("pivot", "Pivot"), ("saturation", "Saturati
 def _tools() -> list[tuple[str, str, str, str, Callable[[GradeTarget], QWidget]]]:
     """(id, name, icon, effect it needs, maker) for the right side."""
     from .curves import HueCurves, ToneCurves
-    from .extras import MixerTool, OtherEffects
+    from .extras import MixerTool, OtherEffects, SpaceTool
     from .luts import LutTool
     from .secondary import Qualifier, Shapes
 
@@ -48,6 +49,7 @@ def _tools() -> list[tuple[str, str, str, str, Callable[[GradeTarget], QWidget]]
         ("qualifier", "Colour range", "eyedropper", "matte.qualifier", Qualifier),
         ("shapes", "Shapes", "shapes", "matte.shape", Shapes),
         ("luts", "LUTs", "cube", "color.lut", LutTool),
+        ("space", "Colour space", "space", "color.space_transform", SpaceTool),
         ("mixer", "Channel mixer", "channels", "color.mixer", MixerTool),
         ("other", "More effects", "sparkle", "color.exposure", OtherEffects),
     ]
@@ -95,6 +97,9 @@ class GradingPanel(QWidget):
             b.clicked.connect(lambda _=False, v=vid: self.show_view(v))
             group.addButton(b)
             self.bar.addWidget(b)
+        self.balance = picker_for(t).button("balance", "Pick something grey or white in the viewer to balance the colours", self.balance_on)
+        self.bar.addSpacing(4)
+        self.bar.addWidget(self.balance)
         self.bar.addStretch(1)
         self.wheels = QStackedWidget()
         self.rows: dict[str, WheelRow] = {}
@@ -172,7 +177,8 @@ class GradingPanel(QWidget):
         overlays = getattr(self.services, "overlays", None)
         if hasattr(overlays, "set_mode") and self.isVisible():
             # Shapes are dragged in the viewer, so the clip's own handles step aside for them.
-            overlays.set_mode("shapes" if tid == "shapes" else "off")
+            overlays.set_mode("points" if tid == "shapes" else "off")
+        picker_for(self.target).stop()
         self.refresh()
 
     # ---- commands
@@ -225,6 +231,11 @@ class GradingPanel(QWidget):
     def _before(self, on: bool) -> None:
         self.services.player.bypass = "grade" if on else ""
 
+    def balance_on(self, rgb) -> None:
+        """Set warmth and tint so that a picked colour turns grey."""
+        warm, tint = neutral_balance(before_primaries(self.target, rgb))
+        self.target.set("color.primaries", {"temperature": warm, "tint": tint}, "Balance colours", merge="grade.balance")
+
     def reset_node(self) -> None:
         self.target.edit_node("Reset node", lambda n: replace(n, effects=(), matte=(), invert_matte=False, opacity=1.0))
 
@@ -266,9 +277,13 @@ class GradingPanel(QWidget):
         super().showEvent(e)
         self.target.wake()
         self.refresh()
+        overlays = getattr(self.services, "overlays", None)
+        if hasattr(overlays, "set_mode"):
+            overlays.set_mode("points" if self.tool == "shapes" else "off")
 
     def hideEvent(self, e) -> None:
         super().hideEvent(e)
+        picker_for(self.target).stop()
         overlays = getattr(self.services, "overlays", None)
         if hasattr(overlays, "set_mode"):
             overlays.set_mode("transform")

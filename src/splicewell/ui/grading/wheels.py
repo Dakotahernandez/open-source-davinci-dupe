@@ -432,7 +432,10 @@ class Readout(NumberField):
             f.setPixelSize(11)
             q.setFont(f)
             q.setPen(color("text" if self.isEnabled() else "text_faint"))
-            q.drawText(r.adjusted(0, -1, 0, -1), Qt.AlignCenter, self.text())
+            text = self.text()
+            if q.fontMetrics().horizontalAdvance(text) > r.width() - 2:
+                text = text.replace("0.", ".", 1)
+            q.drawText(r.adjusted(0, -1, 0, -1), Qt.AlignCenter, text)
 
 
 class WheelBox(QWidget):

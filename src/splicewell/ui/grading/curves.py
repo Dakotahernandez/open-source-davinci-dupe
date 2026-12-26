@@ -27,6 +27,7 @@ from ..icons import icon
 from ..theme import color
 from ..widgets import BoolField, ChoiceField, KeyNav, NumberField
 from . import graph
+from .picker import picker_for
 from .target import GradeTarget
 
 Points = tuple[tuple[float, float], ...]
@@ -380,7 +381,10 @@ class _CurveTool(QWidget):
     """What both curve pages share: the canvas, the in and out numbers and the key button."""
 
     effect = ""
-    in_factor, out_factor = 255.0, 255.0
+    pick_tip = ""
+
+    def picked(self, rgb) -> None:
+        raise NotImplementedError
 
     def __init__(self, target: GradeTarget):
         super().__init__()
@@ -398,6 +402,7 @@ class _CurveTool(QWidget):
         self.reset_button.setIcon(icon("reset"))
         self.reset_button.setToolTip("Reset this curve")
         self.reset_button.clicked.connect(self.canvas.reset)
+        self.pick_button = picker_for(target).button("eyedropper", self.pick_tip, self.picked)
         self.top = QHBoxLayout()
         self.top.setSpacing(4)
         self.bottom = QHBoxLayout()
@@ -486,6 +491,7 @@ class ToneCurves(_CurveTool):
     """Custom curves for the picture as a whole and each channel."""
 
     effect = "color.curves"
+    pick_tip = "Pick a place in the viewer to add a point at its level"
 
     def __init__(self, target: GradeTarget):
         super().__init__(target)
@@ -503,6 +509,7 @@ class ToneCurves(_CurveTool):
             self.buttons[pid] = b
             self.top.addWidget(b)
         self.top.addStretch(1)
+        self.top.addWidget(self.pick_button)
         self.top.addWidget(self.keys)
         self.top.addWidget(self.reset_button)
         self.keep = BoolField(False)
@@ -517,6 +524,18 @@ class ToneCurves(_CurveTool):
         self.bottom.addWidget(self.keep)
         self.bottom.addWidget(self.keep_label)
         self.show_channel("master")
+
+    def picked(self, rgb) -> None:
+        c = self.canvas
+        level = {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}.get(self.param, 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2])
+        near = next((i for i, p in enumerate(c.points) if abs(p[0] - level) < 0.03), None)
+        if near is not None:
+            c.select(near)  # a drag over one tone must not leave a row of points
+            return
+        pts, i = add_point(c.points, level)
+        c.set_points(pts)
+        c.select(i)
+        self._edited(pts, False)
 
     def show_channel(self, pid: str) -> None:
         self.param = pid
@@ -544,6 +563,7 @@ class HueCurves(_CurveTool):
     """Curves that pick colours by hue, brightness or strength."""
 
     effect = "color.hue_curves"
+    pick_tip = "Pick a colour in the viewer to add points around it"
     KINDS = (("hue_hue", "Hue by hue", "hue"), ("hue_sat", "Saturation by hue", "hue"), ("hue_lum", "Brightness by hue", "hue"),
              ("lum_sat", "Saturation by brightness", "lum"), ("sat_sat", "Saturation by saturation", "sat"))
 
@@ -558,6 +578,7 @@ class HueCurves(_CurveTool):
         self.kind.setSizeAdjustPolicy(ChoiceField.AdjustToContents)
         self.top.addWidget(self.kind)
         self.top.addStretch(1)
+        self.top.addWidget(self.pick_button)
         self.top.addWidget(self.keys)
         self.top.addWidget(self.reset_button)
         self.bottom.addWidget(self.x)
@@ -593,6 +614,24 @@ class HueCurves(_CurveTool):
         self.x.step, self.y.step = 1 / self.x.factor, 0.005
         self.y.factor, self.y.unit = 100.0, "%"
         self.refresh()
+
+    def picked(self, rgb) -> None:
+        r, g, b = (min(max(x, 0.0), 1.0) for x in rgb)
+        h, sat, _v = colorsys.rgb_to_hsv(r, g, b)
+        c = self.canvas
+        x = {"hue": h, "lum": 0.2126 * r + 0.7152 * g + 0.0722 * b, "sat": sat}[c.backdrop]
+        gap = 0.06 if c.periodic else 0.03
+        near = next((i for i, p in enumerate(c.points) if min(abs(p[0] - x), 1 - abs(p[0] - x) if c.periodic else 1) < gap), None)
+        if near is not None and c.points != c.default:
+            c.select(near)
+        elif c.periodic:
+            if sat > 0.05:
+                self.sample(h)
+        else:
+            pts, i = add_point(c.points, x)
+            c.set_points(pts)
+            c.select(i)
+            self._edited(pts, False)
 
     def sample(self, hue: float, spread: float = 1 / 9) -> None:
         """Three points around a hue, the middle one selected, ready to drag."""

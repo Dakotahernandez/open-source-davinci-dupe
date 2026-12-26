@@ -38,7 +38,7 @@ from .nodes import to_image
 from .secondary import tool_button
 from .target import target_for
 
-TILE = QSize(116, 65)
+TILE = QSize(88, 50)
 
 
 class LooksPanel(QWidget):
@@ -52,6 +52,8 @@ class LooksPanel(QWidget):
         self.builtin = {b.id: Still(b.id, b.name, grade_of(b)) for b in LOOKS}
         self._stills: tuple[Still, ...] = ()
         self._comparing = ""
+        self.tab = ""
+        self.lists: dict[str, QListWidget] = {}
 
         self.tabs: dict[str, QPushButton] = {}
         group = QButtonGroup(self)
@@ -70,7 +72,6 @@ class LooksPanel(QWidget):
         self.grab_button = tool_button("camera", "Save the current grade as a look, with this picture", self.grab_still)
         bar.addWidget(self.grab_button)
         bar.addWidget(tool_button("import", "Import look files", self.import_files))
-        self.lists: dict[str, QListWidget] = {}
         self.stack = QStackedWidget()
         for key, name in (("saved", "Saved looks"), ("builtin", "Built-in looks")):
             w = self.lists[key] = picture_list(TILE, name)
@@ -112,7 +113,6 @@ class LooksPanel(QWidget):
         t.base_changed.connect(self._draw_builtin)
         if hasattr(self.player, "quality_changed"):
             self.player.quality_changed.connect(self._wipe_changed)
-        self.tab = ""
         self.show_tab("saved" if session.project.stills else "builtin")
 
     # ---- which looks
@@ -165,7 +165,7 @@ class LooksPanel(QWidget):
             it.setToolTip(f"{s.name}, {n} node{'' if n == 1 else 's'}\nDouble click to use it")
             pm = old.get(s.id) if images.get(s.id) == s.image else None
             if pm is None:
-                pm = QPixmap.fromImage(lookfile.picture_from(s.image).scaledToWidth(TILE.width() * 2, Qt.SmoothTransformation)) if s.image else QPixmap()
+                pm = QPixmap.fromImage(lookfile.picture_from(s.image).scaledToWidth(320, Qt.SmoothTransformation)) if s.image else QPixmap()
             it.setData(PIC, pm)
             w.addItem(it)
             if s.id == here:

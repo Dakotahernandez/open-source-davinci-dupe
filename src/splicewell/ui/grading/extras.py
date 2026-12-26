@@ -16,14 +16,15 @@ from PySide6.QtWidgets import (
 
 from ...effects import registry
 from ..icons import icon
-from ..widgets import BoolField, EffectEditor
+from ..widgets import BoolField, ChoiceField, EffectEditor
 from .fields import ParamField
 from .secondary import tool_button
 from .target import GradeTarget
 from .wheels import CHANNEL_COLORS
 
 CHANNELS = ("red", "green", "blue")
-OWN_TOOL = ("color.primaries", "color.log_wheels", "color.curves", "color.hue_curves", "color.lut", "color.mixer")
+OWN_TOOL = ("color.primaries", "color.log_wheels", "color.curves", "color.hue_curves", "color.lut", "color.mixer",
+            "color.space_transform")
 
 
 class MixerTool(QWidget):
@@ -74,6 +75,77 @@ class MixerTool(QWidget):
             f.refresh()
         self.keep.set_value(bool(self.target.value(self.EFFECT, "preserve_luma")))
         self.reset.setEnabled(self.target.differs(self.EFFECT))
+
+
+class SpaceTool(QWidget):
+    """Turns a camera's log picture into the timeline's colours. It runs before the node's other tools."""
+
+    EFFECT = "color.space_transform"
+
+    def __init__(self, target: GradeTarget):
+        super().__init__()
+        self.target = target
+        self._shown = None
+        names = dict(target.definition(self.EFFECT, "in_primaries").choices)
+        self.camera = ChoiceField([("", "Choose a camera")] + [(k, text) for k, (text, p, _t) in CAMERAS.items() if p in names], "")
+        self.camera.setAccessibleName("Camera")
+        self.camera.edited.connect(lambda k, _d: self.use_camera(k))
+        self.off = tool_button("reset", "Take the colour space change off this node", lambda: target.reset(self.EFFECT, None, "Reset colour space"))
+        top = QHBoxLayout()
+        label = QLabel("Footage from")
+        label.setProperty("role", "dim")
+        top.addWidget(label)
+        top.addWidget(self.camera, 1)
+        top.addWidget(self.off)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 0, 4, 0)
+        lay.setSpacing(6)
+        lay.addLayout(top)
+        lay.addWidget(self.scroll, 1)
+
+    def use_camera(self, key: str) -> None:
+        if key:
+            _text, gamut, curve = CAMERAS[key]
+            self.target.set(self.EFFECT, {"in_primaries": gamut, "in_transfer": curve, "out_primaries": "rec709", "out_transfer": "gamma24"},
+                            "Colour space change")
+
+    def refresh(self) -> None:
+        t = self.target
+        e = t.find(self.EFFECT)
+        self.off.setEnabled(e is not None)
+        now = (t.value(self.EFFECT, "in_primaries"), t.value(self.EFFECT, "in_transfer")) if e else None
+        self.camera.set_value(next((k for k, (_n, p, c) in CAMERAS.items() if (p, c) == now), ""))
+        clip = t.clip
+        key = (clip.id if clip else "", t.node.id, e.id if e else "")
+        if key == self._shown:
+            return
+        self._shown = key
+        if e is not None:
+            body = EffectEditor(t.session, key[0], ("grade", t.node.id, "effects", e.id))
+        else:
+            body = QLabel("Flat camera footage needs this first. Choose the camera it came from, and the picture gets its normal colours.")
+            body.setWordWrap(True)
+            body.setAlignment(Qt.AlignCenter)
+            body.setProperty("role", "dim")
+        self.scroll.setWidget(body)
+
+
+# Name, gamut and curve, as the makers pair them.
+CAMERAS = {
+    "sony_cine": ("Sony S-Log3, S-Gamut3.Cine", "sgamut3cine", "slog3"),
+    "sony": ("Sony S-Log3, S-Gamut3", "sgamut3", "slog3"),
+    "canon3": ("Canon Log 3", "canon_cinema", "clog3"),
+    "canon2": ("Canon Log 2", "canon_cinema", "clog2"),
+    "arri3": ("ARRI LogC3", "arri_wg3", "logc3"),
+    "arri4": ("ARRI LogC4", "arri_wg4", "logc4"),
+    "red": ("RED Log3G10", "red_wide", "log3g10"),
+    "panasonic": ("Panasonic V-Log", "vgamut", "vlog"),
+    "dji": ("DJI D-Log", "dgamut", "dlog"),
+    "fuji": ("Fujifilm F-Log2", "rec2020", "flog2"),
+}
 
 
 class OtherEffects(QWidget):

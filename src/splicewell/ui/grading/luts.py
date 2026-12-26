@@ -84,15 +84,34 @@ class PictureTile(QStyledItemDelegate):
         q.restore()
 
 
+class _Tiles(QListWidget):
+    """Tiles that share the width between them, so there is never an empty strip at the side."""
+
+    def __init__(self, size: QSize):
+        super().__init__()
+        self._least, self._shape = size.width(), size.height() / size.width()
+        self._tile = PictureTile(self, QSize(size))
+        self.setItemDelegate(self._tile)
+
+    def resizeEvent(self, e) -> None:
+        room = self.width() - self.verticalScrollBar().sizeHint().width() - 4
+        columns = max(1, (room + 4) // (self._least + 10))
+        w = room // columns - 10
+        if w > 20 and w != self._tile.size.width():
+            self._tile.size = QSize(w, round(w * self._shape))
+            self.scheduleDelayedItemsLayout()
+        super().resizeEvent(e)
+
+
 def picture_list(size: QSize, name: str) -> QListWidget:
-    w = QListWidget()
+    """``size`` is the smallest picture; they grow to fill the width."""
+    w = _Tiles(size)
     w.setViewMode(QListWidget.IconMode)
     w.setResizeMode(QListWidget.Adjust)
     w.setMovement(QListWidget.Static)
     w.setUniformItemSizes(True)
     w.setMouseTracking(True)
     w.setSpacing(0)
-    w.setItemDelegate(PictureTile(w, size))
     w.setAccessibleName(name)
     w.setVerticalScrollMode(QListWidget.ScrollPerPixel)
     w.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -126,7 +145,7 @@ class LutTool(QWidget):
         top.addWidget(self.where, 1)
         top.addWidget(self.search)
         top.addWidget(self.again)
-        self.list = picture_list(QSize(104, 58), "Look files")
+        self.list = picture_list(QSize(96, 54), "Look files")
         self.list.itemClicked.connect(lambda it: self.use(it.data(Qt.UserRole)))
         self.list.itemActivated.connect(lambda it: self.use(it.data(Qt.UserRole)))
         self.list.customContextMenuRequested.connect(self._menu)

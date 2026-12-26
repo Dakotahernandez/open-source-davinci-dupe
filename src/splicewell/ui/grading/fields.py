@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QPainter, QPolygonF
+from PySide6.QtGui import QFont, QPainter, QPolygonF
 from PySide6.QtWidgets import QGridLayout, QMenu, QWidget
 
 from ..theme import color
@@ -28,6 +28,7 @@ class ParamField(NumberField):
         self.target, self.effect, self.pid, self.item = target, effect, pid, item
         self._iid = iid or (lambda: "")
         self._default = v
+        self._places = self.decimals
         self._name = d.label
         self.anim, self.key_here = False, False
         self.setAccessibleName(label or d.label)
@@ -40,6 +41,11 @@ class ParamField(NumberField):
 
     def minimumSizeHint(self) -> QSize:
         return QSize(60, 24)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        if self._places == 3:
+            self.decimals = 2 if self.width() < 112 else 3
 
     def _write(self, v, done: bool) -> None:
         if self.item >= 0:
@@ -84,7 +90,11 @@ class ParamField(NumberField):
         q.setRenderHint(QPainter.Antialiasing)
         on = self.isEnabled()
         q.setPen(color("text_dim" if on else "text_faint"))
-        room = self.width() - 20 - q.fontMetrics().horizontalAdvance(self.text(True))
+        room = self.width() - 18 - q.fontMetrics().horizontalAdvance(self.text(True))
+        if q.fontMetrics().horizontalAdvance(self.caption) > room:
+            f = QFont(self.font())
+            f.setPixelSize(11)
+            q.setFont(f)
         q.drawText(QRectF(7, 0, max(0, room), self.height()), Qt.AlignVCenter | Qt.AlignLeft,
                    q.fontMetrics().elidedText(self.caption, Qt.ElideRight, max(0, room)))
         if on and self.item < 0 and abs(self._value - self._default) > 1e-9:
