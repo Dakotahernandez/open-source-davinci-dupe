@@ -293,6 +293,9 @@ class SubtitlePanel(QWidget):
         session.playhead_changed.connect(self._playhead)
         self.refresh()
 
+    def minimumSizeHint(self) -> QSize:
+        return QSize(220, 200)  # a low window may cut the style rows off, it must not push the timeline down
+
     # ---- building
     def _empty(self) -> QWidget:
         w = QWidget()
@@ -431,7 +434,7 @@ class SubtitlePanel(QWidget):
         split.setStretchFactor(0, 1)
         split.setCollapsible(0, False)
         split.setSizes([320, 190])
-        self.table.setMinimumHeight(110)
+        self.table.setMinimumHeight(76)
         self.style_box.opened.connect(lambda on: on and self.isVisible() and split.setSizes([split.height() * 2 // 5, split.height() * 3 // 5]))
         lay.addWidget(split, 1)
         return w
