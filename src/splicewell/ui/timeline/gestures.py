@@ -57,6 +57,7 @@ class Gesture:
         self.preview: Timeline | None = None
         self.snap: int | None = None
         self.tip: list[str] = []
+        self.pictures: list[tuple[Clip, int]] = []  # (clip, frame in it) shown with the tip: the frames at the cut
         self._points: list[int] = []
 
     # ---- called by the canvas
@@ -89,6 +90,18 @@ class Gesture:
         """Extra drawing over the tracks."""
 
     # ---- helpers
+    def edge_frames(self, *edges: tuple[str, str]) -> None:
+        """Show the frames that meet at a cut. ``edges`` are (clip id, "in" or "out")."""
+        tl = self.preview or self.base
+        self.pictures = []
+        for cid, edge in edges:
+            found = tl.find_clip(cid)
+            if found and found[0].kind == "audio":  # look at the picture this sound belongs to
+                found = next(((t, c) for t in tl.tracks if t.kind == "video" for c in t.clips
+                              if c.link_id and c.link_id == found[1].link_id), None)
+            if found and found[0].kind == "video" and found[1].kind == "media":
+                self.pictures.append((found[1], 0 if edge == "in" else found[1].duration - 1))
+
     @property
     def df(self) -> float:
         """Exact frames moved since the press, also when the view scrolled meanwhile."""
@@ -387,6 +400,7 @@ class Trim(Gesture):
                     f"Length {short_tc(new.duration, self.base)}"]
         if limit:
             self.tip.append(limit)
+        self.edge_frames((c.id, self.edge))
 
 
 class Roll(Gesture):
@@ -423,6 +437,7 @@ class Roll(Gesture):
         self.tip = [signed(d, self.base), f"Left {short_tc(self.a.duration + d, self.base)}, right {short_tc(self.b.duration - d, self.base)}"]
         if d != want:
             self.tip.append("No more footage" if min(self.lo, self.hi) < min(self.a.duration, self.b.duration) - 1 else "Limit reached")
+        self.edge_frames((self.a.id, "out"), (self.b.id, "in"))
 
 
 class Slip(Gesture):
@@ -465,6 +480,7 @@ class Slip(Gesture):
             self.tip = ["This clip has no source footage to slip"]
         elif d != want:
             self.tip.append("No more footage")
+        self.edge_frames((self.clip.id, "in"), (self.clip.id, "out"))
 
     def paint(self, p: QPainter) -> None:
         """The whole source as an outline behind the clip, to show how much is left."""
@@ -515,6 +531,10 @@ class Slide(Gesture):
                 elif b is not None:
                     hi = b.start - c.end if hi is None else min(hi, b.start - c.end)
         self.lo, self.hi = lo, hi
+        track = next(t for t in tl.tracks if any(c.id == self.clip.id for c in t.clips))
+        i = next(i for i, c in enumerate(track.clips) if c.id == self.clip.id)
+        self.around = [(c.id, e) for c, e in ((track.clips[i - 1] if i else None, "out"),
+                                              (track.clips[i + 1] if i + 1 < len(track.clips) else None, "in")) if c]
 
     def drag(self) -> None:
         want = self.snap_delta(self.df, [self.clip.start, self.clip.end])
@@ -527,6 +547,7 @@ class Slide(Gesture):
         self.tip = [signed(d, self.base), self.tc(self.clip.start + d)]
         if d != want:
             self.tip.append("Limit reached")
+        self.edge_frames(*self.around)
 
 
 class Live(Gesture):

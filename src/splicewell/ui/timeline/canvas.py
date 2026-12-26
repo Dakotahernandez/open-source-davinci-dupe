@@ -12,10 +12,11 @@ from PySide6.QtWidgets import QToolTip, QWidget
 
 from ...model import ops
 from ...model.timecode import format_tc, parse_tc
-from ...model.types import Timeline
+from ...model.types import Timeline, source_time
 from ..theme import color
 from . import gestures as g
 from .cursors import cursor
+from .dialogs import upright
 from .hits import Hit, fade_handle_x, has_handles, hit_test, ruler_hit
 from .paint import ClipPainter, clip_color, name_height, shown_name
 from .view import clamp_height, clips_between
@@ -25,6 +26,7 @@ MEDIA_MIME = "application/x-splicewell-media"
 EFFECT_MIME = "application/x-splicewell-effect"
 Mod = Qt.KeyboardModifier
 SCROLL_ZONE = 26
+PREVIEW_H = 72  # height of the frames shown while trimming
 
 
 class TimelineCanvas(QWidget):
@@ -132,7 +134,7 @@ class TimelineCanvas(QWidget):
             self._paint_ruler(p, tl, x0, x1)
         self._paint_playhead(p)
         if self.gesture is not None and self.gesture.started and self.gesture.tip:
-            self._paint_tip(p, self.gesture.tip, self.gesture.pos)
+            self._paint_tip(p, self.gesture.tip, self.gesture.pos, self._pictures(self.gesture.pictures))
         elif self._drop and self._drop.get("tip"):
             self._paint_tip(p, self._drop["tip"], self._drop["pos"])
 
@@ -377,11 +379,30 @@ class TimelineCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         p.fillRect(QRect(x, RULER - 4, 1, self.height()), color("playhead"))
 
-    def _paint_tip(self, p: QPainter, lines: list[str], pos: QPointF) -> None:
+    def _pictures(self, frames) -> list[tuple]:
+        """[(image or None, width)] for the frames that a trim shows beside its tip."""
+        out, thumbs = [], self.painter.thumbs
+        if thumbs is None:
+            return out
+        for c, f in frames:
+            item = self.painter.media(c)
+            if item is None or item.video is None or self.painter.is_offline(c):
+                continue
+            t = max(Fraction(0), source_time(c, f, self.tl.fps)) if item.kind != "image" else Fraction(0)
+            h = round(PREVIEW_H * self.devicePixelRatioF())
+            img = thumbs.get(item.path, item.kind, t, h)
+            if img is None:  # the nearest picture the film strip already has, until the exact one is ready
+                img = next((x for k in (1, 2, 4) if (x := thumbs.near(item.path, t, h // k)) is not None), None)
+            w, vh = upright(item.video)
+            out.append((img, min(PREVIEW_H * w / max(vh, 1), 220)))
+        return out
+
+    def _paint_tip(self, p: QPainter, lines: list[str], pos: QPointF, pictures=()) -> None:
         p.setFont(self.small)
-        w = max(self.fm.horizontalAdvance(s) for s in lines) + 16
-        lh = 15
-        h = lh * len(lines) + 8
+        pw = sum(w for _i, w in pictures) + 4 * max(len(pictures) - 1, 0)
+        w = max(max(self.fm.horizontalAdvance(s) for s in lines) + 16, pw + 8 if pictures else 0)
+        lh, ph = 15, PREVIEW_H + 4 if pictures else 0
+        h = lh * len(lines) + 8 + ph
         x = pos.x() + 16
         y = pos.y() + RULER + 18
         if x + w > self.width() - 4:
@@ -393,9 +414,17 @@ class TimelineCanvas(QWidget):
         p.setPen(QPen(color("line"), 1))
         p.setBrush(color("bg", 238))
         p.drawRoundedRect(QRectF(round(x) + 0.5, round(y) + 0.5, w, h), 4, 4)
+        px = round(x) + 4
+        for img, iw in pictures:
+            r = QRectF(px, round(y) + 4, iw, PREVIEW_H)
+            p.fillRect(r, color("field"))
+            if img is not None:
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                p.drawImage(r, img)
+            px += iw + 4
         for i, s in enumerate(lines):
             p.setPen(color("text" if i == 0 else "text_dim"))
-            p.drawText(QPointF(round(x) + 8, round(y) + 15 + i * lh), s)
+            p.drawText(QPointF(round(x) + 8, round(y) + ph + 15 + i * lh), s)
 
     # ---- pointer
     def _mods(self):
