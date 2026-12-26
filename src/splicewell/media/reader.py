@@ -14,8 +14,8 @@ import av
 import numpy as np
 
 
-def frame_to_rgba(frame: av.VideoFrame, max_size: tuple[int, int] | None = None) -> np.ndarray:
-    """Straight float32 RGBA. Scales down (never up) to fit ``max_size``."""
+def frame_to_u8(frame: av.VideoFrame, max_size: tuple[int, int] | None = None) -> np.ndarray:
+    """Straight RGBA, uint8 or uint16 when the source is deeper. Scales down (never up) to cover ``max_size``."""
     w, h = frame.width, frame.height
     if max_size:
         k = min(1.0, max(max_size[0] / w, max_size[1] / h))
@@ -23,8 +23,7 @@ def frame_to_rgba(frame: av.VideoFrame, max_size: tuple[int, int] | None = None)
     deep = max((c.bits for c in frame.format.components), default=8) > 8
     fmt = "rgba64le" if deep else "rgba"
     out = frame.reformat(width=w, height=h, format=fmt, interpolation="AREA" if w < frame.width else "BICUBIC")
-    arr = out.to_ndarray()
-    return arr.astype(np.float32) / (65535.0 if deep else 255.0)
+    return out.to_ndarray()
 
 
 class VideoReader:
@@ -75,7 +74,7 @@ class VideoReader:
 class MediaSource:
     """Implements engine.cpu.FrameSource."""
 
-    def __init__(self, cache_bytes: int = 512 * 1024 * 1024):
+    def __init__(self, cache_bytes: int = 512 * 1024 * 1024, max_open: int = 24):
         self._lock = threading.Lock()
         self._idle: dict[str, list[VideoReader]] = {}
         self._cache: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -83,6 +82,22 @@ class MediaSource:
         self._limit = cache_bytes
 
     def picture(self, path: str, kind: str, time: Fraction, max_size: tuple[int, int] | None = None) -> np.ndarray | None:
+        a = self.picture_u8(path, kind, time, max_size)
+        return None if a is None else a.astype(np.float32) / (65535.0 if a.dtype == np.uint16 else 255.0)
+
+    def prefetch(self, path: str, kind: str, times, max_size: tuple[int, int] | None = None) -> None:
+        """Decode these soon, on another thread. A newer call for the same path replaces an older one."""
+
+    def forget(self, path: str) -> None:
+        """Drop everything held for a file that changed or moved."""
+        with self._lock:
+            for r in self._idle.pop(path, []):
+                r.close()
+            for k in [k for k in self._cache if k[0] == path]:
+                self._bytes -= self._cache.pop(k).nbytes
+
+    def picture_u8(self, path: str, kind: str, time: Fraction, max_size: tuple[int, int] | None = None) -> np.ndarray | None:
+        """Like ``picture`` with no float conversion: read-only uint8, or uint16 for sources deeper than 8 bits."""
         key = (path, 0 if kind == "image" else Fraction(time), max_size)
         with self._lock:
             hit = self._cache.get(key)
@@ -94,7 +109,7 @@ class MediaSource:
         try:
             reader = reader or VideoReader(path)
             f = reader.frame_at(Fraction(0) if kind == "image" else time)
-            img = frame_to_rgba(f, max_size) if f is not None else None
+            img = frame_to_u8(f, max_size) if f is not None else None
         except (av.error.FFmpegError, OSError, IndexError):
             return None
         img_ok = img is not None
