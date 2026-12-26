@@ -1,0 +1,24 @@
+Opening Splicewell for the first time
+=====================================
+
+These builds are not signed with a paid developer certificate, so your computer will warn you that
+it does not know who made them. That is expected. If you would rather not click past a warning,
+run Splicewell from its source instead. The README explains how.
+
+Windows
+  "Windows protected your PC" appears. Choose "More info", then "Run anyway".
+
+Mac (Apple silicon)
+  1. Drag Splicewell into Applications.
+  2. Open it. macOS says that it could not check the app. Choose "Done".
+  3. Open System Settings, then Privacy & Security. Scroll down to the line about Splicewell and
+     choose "Open Anyway".
+  You only need to do this once for each version.
+
+Linux
+  Unpack the archive and run the file called Splicewell inside the folder.
+
+To check that a copy works on your computer, run it from a terminal with --self-test. It writes a
+short report and sends nothing anywhere.
+
+The licences of the software inside are in the folder called licenses, next to the app's libraries.

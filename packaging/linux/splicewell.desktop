@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Splicewell
+Comment=Cut, grade, mix and export video
+Exec=Splicewell %f
+Icon=splicewell
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/x-splicewell-project;
