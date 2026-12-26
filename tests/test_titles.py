@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 
 from splicewell.effects import registry
+from splicewell.effects.presets import _TITLES
 from splicewell.effects.registry import RenderContext
-from splicewell.effects.titles import PRESETS, format_timer
+from splicewell.effects.titles import format_timer
 from splicewell.text import fonts
 from splicewell.text.layout import layout
 
@@ -34,7 +35,7 @@ def test_every_title_draws(tid):
     assert a[..., 3].max() > 0.5
 
 
-@pytest.mark.parametrize("p", PRESETS, ids=lambda p: p.id)
+@pytest.mark.parametrize("p", _TITLES, ids=lambda p: p.id)
 def test_presets_use_real_params_and_draw(p):
     d = registry.get(p.type)
     assert set(p.params) <= {x.id for x in d.params}

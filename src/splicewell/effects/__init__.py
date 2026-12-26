@@ -3,6 +3,7 @@
 BUILTIN: tuple[str, ...] = (
     "splicewell.effects.basic",
     "splicewell.effects.blur",
+    "splicewell.effects.generators",
     "splicewell.effects.titles",
     "splicewell.effects.color_primaries",
     "splicewell.effects.color_curves",
@@ -10,4 +11,5 @@ BUILTIN: tuple[str, ...] = (
     "splicewell.effects.color_tools",
     "splicewell.effects.color_space",
     "splicewell.effects.matte",
+    "splicewell.effects.charts",
 )

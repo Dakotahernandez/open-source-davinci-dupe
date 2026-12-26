@@ -110,8 +110,8 @@ _moving = PictureCache(64 << 20)
 
 
 def title(id: str, name: str, params: tuple[ParamDef, ...], description: str = "", tags: tuple[str, ...] = (),
-          always_moves: bool = False):
-    """Register ``draw(stage, p, phase)`` as a title."""
+          always_moves: bool = False, category: str = "title"):
+    """Register ``draw(stage, p, phase)`` as a title, or as another kind of drawn picture."""
     def wrap(draw):
         def cpu(_img, p, ctx):
             if not fonts.ready():
@@ -127,7 +127,7 @@ def title(id: str, name: str, params: tuple[ParamDef, ...], description: str = "
 
             return (pictures if still else _moving).get(key, make)
 
-        register(EffectDef(id, name, "title", params, cpu=cpu, description=description, tags=("text", *tags)))
+        register(EffectDef(id, name, category, params, cpu=cpu, description=description, tags=("text", *tags)))
         return draw
 
     return wrap
@@ -1120,44 +1120,3 @@ def draw_chapter(st: Stage, p, ph: Phase) -> None:
     st.text(b, cx, top + top_h + b.cap * px / REF + (1 - t1) * px * 0.35, px, col, "center", opacity=ph.fade(0.1, 0.6), shadow=sh)
     if sub:
         st.text(s, cx, top + top_h + h + sub_h + (1 - t2) * px * 0.25, ss, (*col[:3], col[3] * 0.66), "center", opacity=ph.fade(0.4, 1), shadow=sh)
-
-
-# ---------------------------------------------------------------- ready-made looks
-
-
-@dataclass(frozen=True, slots=True)
-class Preset:
-    """A starting point shown beside the plain effect. ``id`` is the effect's id, "@" and a name."""
-
-    id: str
-    name: str
-    params: dict[str, Any]
-
-    @property
-    def type(self) -> str:
-        return self.id.partition("@")[0]
-
-
-PRESETS: tuple[Preset, ...] = (
-    Preset("title.text@headline", "Headline", dict(text="Big news\ntravels far", weight="900", size=170.0, tracking=-28.0, leading=0.98, align="left", caps=False,
-                                                     in_anim="words", out_anim="fade", in_time=0.8)),
-    Preset("title.text@outline", "Outline", dict(text="OPEN AIR", weight="900", size=190.0, color=(0, 0, 0, 0.0), stroke=3.0, stroke_color=PAPER, tracking=20.0,
-                                                   shadow=0.0, in_anim="letters", out_anim="fade", in_time=0.9)),
-    Preset("title.text@typed", "Typed", dict(text="Harbour log, day 41", family="Mono", weight="400", size=64.0, tracking=0.0, align="left", box="box",
-                                               box_radius=4.0, in_anim="type", out_anim="fade", in_time=1.6, ease="linear")),
-    Preset("title.text@social", "Social caption", dict(text="Wait for the\nsecond wave", weight="800", size=92.0, color=INK, box="lines", box_color=PAPER, box_pad=24.0,
-                                                          box_radius=16.0, leading=1.42, shadow=0.0, in_anim="zoom", out_anim="fade", in_time=0.3, ease="overshoot")),
-    Preset("title.text@elegant", "Quiet serif", dict(text="An evening in June", family="Serif", weight="400", size=104.0, tracking=0.0, in_anim="letters",
-                                                       out_anim="fade", in_time=1.8, ease="gentle")),
-    Preset("title.text@glow", "Glow", dict(text="after dark", weight="800", size=180.0, color=(1.0, 0.93, 0.8, 1.0), shadow=1.0, shadow_color=(0.98, 0.42, 0.2, 1.0),
-                                             shadow_blur=70.0, shadow_distance=0.0, in_anim="fade", out_anim="fade", in_time=0.8)),
-    *(Preset(f"title.lower_third@{k}", f"Lower third, {n.lower()}", {"style": k, **extra}) for (k, n), extra in zip(LOWER[1:], (
-        {}, {}, {}, {"accent": TEAL}, {"accent": CORAL}), strict=True)),
-    Preset("title.callout@card", "Callout card", {"style": "card"}),
-    Preset("title.countdown@sweep", "Countdown, sweep", {"style": "sweep"}),
-    Preset("title.countdown@plain", "Countdown, number only", {"style": "plain", "size": 420.0}),
-    Preset("title.timer@down", "Time left", {"mode": "down", "start": 90.0, "format": "auto", "label": "TIME LEFT", "accent": CORAL}),
-    Preset("title.quote@center", "Quote, centred", {"align": "center", "italic": True}),
-    Preset("title.chapter@center", "Chapter card, centred", {"style": "center"}),
-    Preset("title.chapter@big", "Chapter card, big number", {"style": "big", "accent": TEAL}),
-)
