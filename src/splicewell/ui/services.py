@@ -75,7 +75,7 @@ class Services:
             self.player = PlaybackController(session, self, device=out)
             self.mixer.pending = lambda: out.pending  # the meters wait for the sound to be heard
             self.overlays = OverlayManager()
-            handles.install(session, self.overlays)
+            handles.install(session, self)
             commands.install(session, self)
             from .mixer.commands import install as sound_commands
 

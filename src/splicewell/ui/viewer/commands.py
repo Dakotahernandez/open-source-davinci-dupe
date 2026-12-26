@@ -35,7 +35,7 @@ def install(session, services) -> None:
     def loop() -> None:
         player().loop = not player().loop
 
-    add("playback.loop", "Loop", loop, "Ctrl+/", "range", checkable=True)
+    add("playback.loop", "Loop", loop, "Ctrl+/", "range", checked=lambda: player().loop)
     add("playback.back_one", "Back one frame", lambda: player().step(-1), "Left", "step")
     add("playback.forward_one", "Forward one frame", lambda: player().step(1), "Right", "step")
     add("playback.back_second", "Back one second", lambda: second(-1), "Shift+Left", "step")
@@ -46,19 +46,38 @@ def install(session, services) -> None:
     def proxies() -> None:
         services.player.proxies = not services.player.proxies
 
-    def caching() -> None:
-        services.player.cache_when_idle = not services.player.cache_when_idle
+    def flip(key: str):
+        return lambda: services.settings.set(key, not services.settings[key])
 
-    add("playback.proxies", "Use proxy media", proxies, "", "quality", checkable=True)
-    add("playback.idle_cache", "Draw ahead while resting", caching, "", "quality", checkable=True)
-    a["playback.idle_cache"].setChecked(True)
+    add("playback.proxies", "Use proxy media", proxies, "", "quality", checked=lambda: services.player.proxies)
+    add("playback.idle_cache", "Draw ahead while resting", flip("playback.idle_cache"), "", "quality",
+        checked=lambda: services.settings["playback.idle_cache"])
+    add("playback.scrub_sound", "Sound while scrubbing", flip("playback.scrub_sound"), "", "quality",
+        checked=lambda: services.settings["playback.scrub_sound"])
+    services.settings.on_change(lambda key, _v: use_settings(services, a) if key.startswith(("playback.", "audio.")) else None)
+    use_settings(services, a)
     services.player.loop_changed.connect(lambda _on: sync(services))
-    services.player.quality_changed.connect(lambda: a["playback.proxies"].setChecked(services.player.proxies))
+    services.player.quality_changed.connect(a.refresh)
+
+
+def use_settings(services, actions=None) -> None:
+    """Give the person's playback settings to both players."""
+    st = services.settings
+    for p in services.player.peers:
+        p.store.budget = st["playback.cache_mb"] * 1024 * 1024 // (1 if p is services.player else 4)
+        p.scrub_sound, p.cache_when_idle = st["playback.scrub_sound"], st["playback.idle_cache"]
+        if p.quality != st["playback.quality"]:
+            p.quality = st["playback.quality"]
+        if p.sound is not None and p.sound.device is not None:
+            p.sound.device.volume = (st["playback.volume"] / 100) ** 2  # even steps to the ear
+            p.sound.device.set_device(st["audio.device"] or None)
+    if actions is not None:
+        actions.refresh()
 
 
 def sync(services) -> None:
     """Match the ticked commands to the player that has the keyboard."""
-    services.actions["playback.loop"].setChecked(services.transport().loop)
+    services.actions.refresh()
 
 
 class Meter(QObject):

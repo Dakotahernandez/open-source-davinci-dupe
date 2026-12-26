@@ -85,6 +85,11 @@ class SoundOut:
             with self._cond:
                 self._cond.notify_all()
 
+    def warm(self) -> None:
+        """Load the sound library ahead of the first play, since that takes a while."""
+        if self._live < 0 and not self._scrubbing and self._todo is None:
+            self._ask(("warm",))
+
     def close(self) -> None:
         with self._cond:
             self._closing = True
@@ -167,6 +172,8 @@ class SoundOut:
                 if d.available:
                     d.rate = what[1]
                     d.start(self._scrub, 0, 1.0)
+            elif what[0] == "warm":
+                d.available  # noqa: B018  (asking loads it)
             else:
                 d.stop()
                 self._live = -1

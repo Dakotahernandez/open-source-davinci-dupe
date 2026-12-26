@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from ...engine.geometry import layer_matrix
-from ...engine.plan import _transform
+from ...engine.plan import TransformPlan, _transform
 from ...model.params import set_value
 from ...model.types import Clip, Project, Timeline, Transform
 
@@ -16,7 +16,7 @@ from ...model.types import Clip, Project, Timeline, Transform
 class Placement:
     """A clip at one moment: ``out`` maps source pixels to timeline pixels, ``back`` the reverse."""
 
-    clip: Clip
+    clip: Clip | None
     frame: int  # since the clip's start
     width: int  # source picture size
     height: int
@@ -77,6 +77,11 @@ def place(project: Project, tl: Timeline, clip: Clip, frame: int) -> Placement |
     v = _transform(clip, f)
     back = layer_matrix(v, *size, tl.width, tl.height, 1.0, size, canvas=clip.kind in ("title", "generator"))
     return Placement(clip, f, *size, np.linalg.inv(back), back, v, (tl.width, tl.height))
+
+
+def whole(tl: Timeline, clip: Clip | None = None, frame: int = 0) -> Placement:
+    """The timeline picture itself, for what works on all of it: adjustment clips and the timeline's grade."""
+    return Placement(clip, frame, tl.width, tl.height, np.eye(3), np.eye(3), TransformPlan(), (tl.width, tl.height))
 
 
 def clip_at(project: Project, tl: Timeline, frame: int, x: float, y: float) -> Clip | None:

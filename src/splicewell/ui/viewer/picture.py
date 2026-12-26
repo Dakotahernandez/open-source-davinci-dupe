@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .. import theme
@@ -16,10 +16,21 @@ ZOOM_MIN, ZOOM_MAX = 0.05, 16.0
 SURROUND = QColor("#0d0d0e")  # neutral: colour beside a picture changes how the picture looks
 
 
-def to_qimage(img: np.ndarray) -> QImage:
+def to_qimage(img: np.ndarray, alpha: bool = False) -> QImage:
     """A QImage over the array itself. Keep the array alive as long as the image."""
     h, w = img.shape[:2]
-    return QImage(img.data, w, h, img.strides[0], QImage.Format_RGBX8888)
+    return QImage(img.data, w, h, img.strides[0], QImage.Format_RGBA8888 if alpha else QImage.Format_RGBX8888)
+
+
+def squares() -> QBrush:
+    """The pattern that stands for "nothing here"."""
+    pm = QPixmap(16, 16)
+    pm.fill(QColor("#4a4a4a"))
+    q = QPainter(pm)
+    for x, y in ((0, 0), (8, 8)):
+        q.fillRect(x, y, 8, 8, QColor("#333333"))
+    q.end()
+    return QBrush(pm)
 
 
 class PictureView(QWidget):
@@ -42,7 +53,9 @@ class PictureView(QWidget):
         self.pan = QPointF(0, 0)  # widget pixels from centred
         self.guides: set[str] = set()  # "action" "title" "thirds" "centre" "social"
         self.wipe: float | None = None  # 0..1 across the picture, None for off
+        self.transparency = False  # the pictures carry alpha: draw squares behind them
         self.message = ""  # shown instead of a picture
+        self.note = ""  # a line at the foot of the picture
         self.pic_size = (1920, 1080)
         self._img: np.ndarray | None = None
         self._before: np.ndarray | None = None
@@ -131,12 +144,23 @@ class PictureView(QWidget):
         v = self.view()
         p.drawPixmap(0, 0, self._base(v))
         if self._img is not None:
-            self._paint_guides(p, v)
+            if not self.message:
+                self._paint_guides(p, v)
             if self.overlays is not None and v.scale > 0:
                 p.setRenderHint(QPainter.Antialiasing)
                 self.overlays.paint(p, v)
             if self.wipe is not None and self._before is not None:
                 self._paint_wipe(p, v)
+        if self.note and self._img is not None:
+            r = v.rect().intersected(QRectF(self.rect()))
+            w = p.fontMetrics().horizontalAdvance(self.note) + 20
+            box = QRectF(r.center().x() - w / 2, r.bottom() - 34, w, 24)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(box, 4, 4)
+            p.setPen(theme.color("accent"))
+            p.drawText(box, Qt.AlignCenter, self.note)
         if self.message:
             p.setPen(theme.color("text_dim"))
             p.drawText(self.rect().adjusted(24, 0, -24, 0), Qt.AlignCenter | Qt.TextWordWrap, self.message)
@@ -145,7 +169,7 @@ class PictureView(QWidget):
     def _base(self, v: ViewTransform) -> QPixmap:
         """Picture and surround. Kept, so dragging a handle does not scale the picture again."""
         ratio = self.devicePixelRatioF()
-        key = (self._serial, v, self.wipe, self.size(), ratio)
+        key = (self._serial, v, self.wipe, self.size(), ratio, self.transparency)
         if self._cache and self._cache[0] == key:
             return self._cache[1]
         pm = self._cache[1] if self._cache and self._cache[1].size() == self.size() * ratio else QPixmap(self.size() * ratio)
@@ -156,10 +180,14 @@ class PictureView(QWidget):
             r = v.rect()
             zoomed = v.width * v.scale * ratio / self._img.shape[1]
             q.setRenderHint(QPainter.SmoothPixmapTransform, zoomed < 3)
-            q.drawImage(r, to_qimage(self._img))
+            if self.transparency:
+                q.fillRect(r, squares())
+            q.drawImage(r, to_qimage(self._img, self.transparency))
             if self.wipe is not None and self._before is not None:
                 q.setClipRect(QRectF(r.x(), r.y(), r.width() * self.wipe, r.height()))
-                q.drawImage(r, to_qimage(self._before))
+                if self.transparency:
+                    q.fillRect(r, squares())
+                q.drawImage(r, to_qimage(self._before, self.transparency))
             q.end()
         self._cache = (key, pm)
         return pm

@@ -19,7 +19,8 @@ SHUTTLE = (1, 2, 4, 8)
 QUALITIES = {"full": 1.0, "half": 0.5, "quarter": 0.25}
 LEAD_TICKS = 16  # pictures drawn ahead of the clock
 PREROLL = 3  # ready pictures wanted before the clock starts
-PREROLL_LIMIT = 0.25  # seconds to wait for them at most
+MOST_LATE = 0.5  # seconds ahead of the clock at most that a slow renderer aims for
+PREROLL_LIMIT = 0.4  # seconds to wait for them at most
 IDLE_DELAY = 700  # ms of rest before the range around the playhead is cached
 
 
@@ -51,7 +52,8 @@ class Player(QObject):
         self.position = 0
         self.last_frame: np.ndarray | None = None
         self.last_frame_index = -1
-        self.before_frame: np.ndarray | None = None  # the same picture with no grade, when compare is on
+        self.before_frame: np.ndarray | None = None  # what "before" shows while compare is on
+        self.complete = True  # False when the picture on screen lacks a file
         self.drops = 0
         self.shown = 0
         self.scrub_sound = True
@@ -66,6 +68,7 @@ class Player(QObject):
         self._view: tuple[int, int] | None = None
         self._proxies = False
         self._bypass, self._compare = "", False
+        self._alpha = False
         self._plan_view = None
         self._reference: np.ndarray | None = None
         self._project: Project | None = None
@@ -73,6 +76,7 @@ class Player(QObject):
         self._course: Course | None = None
         self._tick = -1
         self._shown_tick = -1
+        self._shown_generation = -1
         self._anchor = 0  # ticks played before the current course began
         self._waiting = False  # preroll
         self._return_to: int | None = None
@@ -117,12 +121,13 @@ class Player(QObject):
             self._schedule()
         else:
             if other:
-                self.position = 0
+                self._move(0)
             self._ask(self.position)
 
     def _sync_scene(self) -> None:
         ok = self._project is not None and self._project.timeline(self._tid) is not None
-        self.store.set_scene(Scene(self._project, self._tid, self._proxies, self._bypass, self._compare, self._plan_view) if ok else None)
+        self.store.set_scene(Scene(self._project, self._tid, self._proxies, self._bypass, self._compare and self._reference is None,
+                                   self._alpha, self._plan_view) if ok else None)
 
     def refresh(self) -> None:
         """Draw everything again: a file came back or the renderer changed."""
@@ -172,6 +177,16 @@ class Player(QObject):
         self._look_changed()
 
     @property
+    def alpha(self) -> bool:
+        """Keep transparency in the pictures instead of the timeline's background."""
+        return self._alpha
+
+    @alpha.setter
+    def alpha(self, on: bool) -> None:
+        self._alpha = bool(on)
+        self._look_changed()
+
+    @property
     def plan_view(self):
         """A function FramePlan -> FramePlan for the screen only: the grade page shows mattes with it. None is normal."""
         return self._plan_view
@@ -206,7 +221,7 @@ class Player(QObject):
 
     def _look_changed(self) -> None:
         self._sync_scene()
-        self._schedule() if self.playing else self._ask(self.position)
+        self._schedule() if self.playing else self._ask(self.position, always=True)
         self.quality_changed.emit()
 
     def set_view_size(self, w: int, h: int) -> None:
@@ -439,20 +454,20 @@ class Player(QObject):
 
     def _adapt(self, missed: int) -> None:
         """Auto quality: go down when pictures keep coming late, up again when drawing is easy."""
-        if self._quality != "auto":
+        if self._quality != "auto" or self._tick < 12:  # the first moments say little
             return
-        self._recent = (self._recent + [True] * min(missed, 12) + [False])[-48:]
+        self._recent = (self._recent + [True] * min(missed, 4) + [False])[-48:]
         if sum(self._recent) >= 8 and self._auto > 0.25:
             self._auto /= 2
             self._recent.clear()
-            self.store.cost = 0.0
+            self.store.forget_cost()
             self.quality_changed.emit()
         elif len(self._recent) == 48 and not any(self._recent) and self._auto < 1:
             tl = self.timeline
             workers = max(1, len(self.store._threads))
             if self.store.cost * 5 < workers / float(tl.fps):  # four times the pixels must still fit
                 self._auto *= 2
-                self.store.cost = 0.0
+                self.store.forget_cost()
                 self.quality_changed.emit()
             self._recent.clear()
 
@@ -475,7 +490,7 @@ class Player(QObject):
         if self._waiting:
             first = 0
         else:
-            late = self.store.cost * float(self.timeline.fps)
+            late = min(self.store.cost, MOST_LATE) * float(self.timeline.fps)
             first = max(self._tick, 0) + math.ceil(late - 0.2)
         self.store.want(self._ahead(first, LEAD_TICKS), center=self.position)
 
@@ -520,6 +535,10 @@ class Player(QObject):
         if job.frame == self._asked:
             pic = self.store.get(job.frame, job.size)
             if pic is None:
+                # Changed again while it was drawn, as when a handle is dragged: still nearer than what is up.
+                pic = self.store.get(job.frame, job.size, stale=True)
+                if pic is not None and pic.generation > self._shown_generation:
+                    self._show(pic, job.frame)
                 return
             self._asked_order.clear()
             self._show(pic, job.frame)
@@ -535,7 +554,9 @@ class Player(QObject):
                 self._show(pic, job.frame)
 
     def _show(self, pic, frame: int) -> None:
-        self.last_frame, self.last_frame_index, self.before_frame = pic.image, frame, pic.before if self._reference is None or not self._compare else self._reference
+        self._shown_generation = pic.generation
+        self.last_frame, self.last_frame_index, self.complete = pic.image, frame, pic.complete
+        self.before_frame = self._reference if self._compare and self._reference is not None else pic.before
         self.frame_ready.emit(pic.image, frame)
 
     def _rest(self) -> None:
@@ -572,8 +593,18 @@ class PlaybackController(Player):
         session.project_opened.connect(self._follow)
         session.playhead_changed.connect(self._playhead)
         session.play_requested.connect(self.play)
+        if self.sound and self._timers:
+            self._warm = QTimer(self, singleShot=True, interval=1500)
+            self._warm.timeout.connect(self.sound.warm)
+            self._warm.start()
         self.position_changed.connect(self._tell)
         self._follow()
+
+    def close(self) -> None:
+        for p in self.peers:
+            if p is not self:
+                p.close()
+        super().close()
 
     def _follow(self) -> None:
         self.set_scene(self.session.project, self.session.timeline_id)

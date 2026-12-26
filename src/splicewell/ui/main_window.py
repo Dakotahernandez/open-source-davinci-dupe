@@ -98,6 +98,7 @@ class MainWindow(QMainWindow):
             sig.connect(self._refresh_soon)
         s.status.connect(self.show_status)
         s.page_requested.connect(self.show_page)
+        s.preview_media_requested.connect(self._preview)
         s.dirty_changed.connect(lambda _d: self._title())
         s.project_opened.connect(self._title)
         s.project_opened.connect(self._report_missing)
@@ -408,6 +409,12 @@ class MainWindow(QMainWindow):
             self.show_page(page)
             layout, tabs = self._slots[page, pid]
             tabs.setCurrentWidget(layout.parentWidget())
+
+    def _preview(self, media_id: str) -> None:
+        fresh = "source" not in self.panels
+        self.show_panel("source")
+        if fresh and self.panels.get("source") is not None:
+            self.panels["source"].open(media_id)  # it was not there to hear the request
 
     # ---- layout
     def _layout_of(self, page_id: str) -> dict:

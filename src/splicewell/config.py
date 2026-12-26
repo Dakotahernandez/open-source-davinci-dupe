@@ -27,6 +27,9 @@ DEFAULTS: dict[str, Any] = {
     "autosave.on": True,
     "autosave.seconds": 60,
     "autosave.backups": 20,  # earlier versions kept for each project
+    "playback.volume": 100,  # percent, for listening only
+    "playback.scrub_sound": True,
+    "playback.idle_cache": True,  # draw the frames around the playhead while resting
     "playback.gpu_adapter": "",  # "" lets the app choose, "cpu" turns the graphics card off
     "playback.quality": "auto",  # "auto" "full" "half" "quarter"
     "playback.cache_mb": 1024,
@@ -52,6 +55,7 @@ DEFAULTS: dict[str, Any] = {
     "effects.recent": [],  # the last ones used, newest first
 }
 LIMITS = {
+    "playback.volume": (0, 100),
     "autosave.seconds": (10, 3600), "autosave.backups": (1, 200), "playback.cache_mb": (128, 65536),
     "appearance.ui_scale": (75, 250), "timeline.transition_seconds": (0.04, 10.0),
 }

@@ -13,9 +13,11 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QSlider,
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from ...engine.plan import plan_frame
@@ -59,7 +61,7 @@ class CleanFeed(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.view)
-        self.addActions([c.action for c in services.actions.commands.values() if c.menu == "Playback"])
+        self.addActions([c.action for c in services.actions.commands.values()])
         QShortcut(QKeySequence(Qt.Key_Escape), self, self.close)
         self.view.double_clicked.connect(self.close)
         self._idle = QTimer(self, singleShot=True, interval=1500)
@@ -119,6 +121,7 @@ class ProgramViewer(QWidget):
         session.playhead_changed.connect(lambda _f: ov.update() if not p.playing else None)
         session.selection_changed.connect(ov.update)
         self._saved.connect(self._still_saved)
+        QGuiApplication.instance().applicationStateChanged.connect(self._back)
         self._seen = None
         self._timeline()
         self._mode(ov.mode)
@@ -153,11 +156,15 @@ class ProgramViewer(QWidget):
         self.quality_button = menu_button("Preview quality")
         self.quality_button.menu().aboutToShow.connect(self._quality_menu)
         self.guides_button = menu_button("Guides")
-        self.guides_button.setIcon(icon("grid"))
+        self.guides_button.setIcon(icon("guides"))
         for key, label in GUIDES:
             act = self.guides_button.menu().addAction(label)
             act.setCheckable(True)
             act.toggled.connect(lambda on, k=key: self._guide(k, on))
+        self.guides_button.menu().addSeparator()
+        act = self.guides_button.menu().addAction("Transparency as squares")
+        act.setCheckable(True)
+        act.toggled.connect(self._transparency)
         row.addWidget(self.zoom_button)
         row.addWidget(self.quality_button)
         row.addWidget(self.guides_button)
@@ -198,15 +205,58 @@ class ProgramViewer(QWidget):
         right.addWidget(self.drop_label)
         right.addSpacing(8)
         right.addWidget(self.length)
+        self.sound_button = menu_button("Listening volume")
+        self.sound_button.setIcon(icon("volume"))
+        self._volume()
+        right.addWidget(self.sound_button)
         grid.addLayout(right, 0, 2)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(2, 1)
         return grid
 
+    def _volume(self) -> None:
+        """How loud you hear it. The mix and the export stay as they are."""
+        st, m = self.services.settings, self.sound_button.menu()
+        box = QWidget()
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(12, 6, 12, 6)
+        slider = QSlider(Qt.Horizontal)
+        slider.setRange(0, 100)
+        slider.setValue(st["playback.volume"])
+        slider.setFixedWidth(130)
+        slider.setAccessibleName("Listening volume")
+        value = QLabel(f"{slider.value()}%")
+        value.setMinimumWidth(36)
+
+        def show(v: int) -> None:
+            value.setText(f"{v}%")
+            self.sound_button.setIcon(icon("volume" if v else "mute"))
+            for p in self.player.peers:
+                if p.sound is not None and p.sound.device is not None:
+                    p.sound.device.volume = (v / 100) ** 2
+
+        slider.valueChanged.connect(show)
+        slider.valueChanged.connect(lambda _v: self._keep_volume.start())
+        self._keep_volume = QTimer(self, singleShot=True, interval=400)
+        self._keep_volume.timeout.connect(lambda: st.set("playback.volume", slider.value()))
+        lay.addWidget(slider)
+        lay.addWidget(value)
+        act = QWidgetAction(m)
+        act.setDefaultWidget(box)
+        m.addAction(act)
+        m.addAction(self.services.actions["playback.scrub_sound"])
+        show(slider.value())
+
     # ---- keeping up
     def _frame(self, img, _frame: int) -> None:
         for v in self._views():
             v.set_picture(img, self.player.before_frame)
+        self.view.note = "" if self.player.complete else "A media file is missing or cannot be read"
+
+    def _back(self, state) -> None:
+        """Back in the app: a file that was missing may be there again."""
+        if state == Qt.ApplicationActive and not self.player.complete and not self.player.playing:
+            self.player.refresh()
 
     def _views(self) -> list[PictureView]:
         return [self.view] + [f.view for f in self.feeds.values()]
@@ -255,7 +305,7 @@ class ProgramViewer(QWidget):
             if tl and key != "auto":
                 k = {"full": 1, "half": 2, "quarter": 4}[key]
                 label += f"  ({tl.width // k} x {tl.height // k})"
-            act = m.addAction(label, lambda k=key: setattr(p, "quality", k))
+            act = m.addAction(label, lambda k=key: self.services.settings.set("playback.quality", k))
             act.setCheckable(True)
             act.setChecked(p.quality == key)
         m.addSeparator()
@@ -276,6 +326,12 @@ class ProgramViewer(QWidget):
         self.view.guides ^= {key} if on != (key in self.view.guides) else set()
         self.guides_button.setChecked(bool(self.view.guides))
         self.view.update()
+
+    def _transparency(self, on: bool) -> None:
+        self.player.alpha = on
+        for v in self._views():
+            v.transparency = on
+            v.update()
 
     def _click(self, x: float, y: float) -> None:
         tl = self.session.timeline
@@ -310,7 +366,7 @@ class ProgramViewer(QWidget):
         tl = self.session.timeline
         if tl:
             feed.view.set_picture_size(tl.width, tl.height)
-        feed.view.wipe = self.view.wipe
+        feed.view.wipe, feed.view.transparency = self.view.wipe, self.view.transparency
         feed.view.set_picture(self.player.last_frame, self.player.before_frame)
         feed.view.view_resized.connect(lambda _w, _h: self._sizes())
         feed.closed.connect(lambda: self._feed_closed(which))

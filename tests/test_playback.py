@@ -199,6 +199,21 @@ def test_edit_while_playing_has_no_gap():
     assert all(img[0, 0, 2] == 50 for at, _, img in s.shown if at > new[0])
 
 
+def test_a_drag_faster_than_drawing_still_moves():
+    p = project()
+    s = Sim(p, cost=0.05)
+    tl = p.timelines[0]
+    s.shown.clear()
+    for i in range(50):
+        c = replace(tl.tracks[0].clips[0], opacity=1 - i / 100)
+        s.player.set_scene(p.with_timeline(replace_clip(tl, c)), tl.id)
+        s.step(0.01)
+    during = [int(img[0, 0, 2]) for _, _, img in s.shown]
+    assert len(during) >= 5 and during == sorted(during, reverse=True)
+    s.run(0.3)
+    assert s.player.last_frame[0, 0, 2] == 51 and s.player.last_frame.shape[1] == 64
+
+
 def test_edit_elsewhere_keeps_the_pictures():
     p = project()
     s = Sim(p, cost=0.01)
@@ -358,3 +373,54 @@ def test_cache_stays_within_its_budget():
     s.run(5)
     assert s.player.store._bytes <= s.player.store.budget
     assert len(s.player.cached_frames) <= 30 and s.player.drops == 0
+
+
+def test_real_threads_stay_in_step_with_a_device(qtbot):
+    """A stand-in sound card that pulls blocks in real time, with the real output code and real workers."""
+    import threading
+    import time
+
+    from splicewell.audio.device import AudioOut
+    from splicewell.audio.mixer import Mixer
+
+    class Card:
+        latency = 0.03
+
+        def __init__(self, samplerate, callback, **_kw):
+            self.rate, self.callback, self.on = samplerate, callback, False
+
+        def start(self):
+            self.on = True
+            self.thread = threading.Thread(target=self.run, daemon=True)
+            self.thread.start()
+
+        def run(self):
+            t0, n = time.perf_counter(), 0
+            while self.on:
+                self.callback(np.zeros((480, 2), np.float32), 480, None, None)
+                n += 480
+                time.sleep(max(0, t0 + n / self.rate - time.perf_counter()))
+
+        def abort(self):
+            self.on = False
+            self.thread.join(1)
+
+        stop = abort
+
+        def close(self):
+            pass
+
+    r = NumberRenderer()
+    out = AudioOut(stream_factory=Card)
+    pl = Player(lambda: r, Mixer(), out)
+    p = project(240)
+    pl.set_scene(p, p.timelines[0].id)
+    seen = []
+    pl.play()
+    pl.frame_ready.connect(lambda img, f: seen.append((f, out.position() / 48000 * 24, number(img))))
+    qtbot.waitUntil(lambda: pl.position >= 24, timeout=8000)
+    pl.pause()
+    pl.close()
+    assert len(seen) > 12
+    assert all(-0.05 <= heard - f < 1.5 and n == f for f, heard, n in seen[1:-1])
+    assert not pl.sound.device.running

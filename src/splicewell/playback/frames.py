@@ -11,6 +11,7 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
@@ -33,11 +34,14 @@ class Scene:
     proxies: bool = False
     bypass: str = ""  # "" | "grade" | "all": leave out grades, or grades and effects
     compare: bool = False  # also draw the ungraded picture, for the split wipe
+    alpha: bool = False  # leave the background out and keep transparency, to show it as squares
     view: Callable[[FramePlan], FramePlan] | None = None  # a change for the screen only, such as showing a matte
 
     def plan(self, frame: int) -> FramePlan:
         p = plan_frame(self.project, self.timeline_id, frame, self.proxies)
         p = without(p, self.bypass) if self.bypass else p
+        if self.alpha:
+            p = replace(p, background=(0.0, 0.0, 0.0, 0.0))
         return self.view(p) if self.view else p
 
 
@@ -53,15 +57,8 @@ def without(plan: FramePlan, what: str) -> FramePlan:
     return replace(plan, items=items, grade=())
 
 
-def render_u8(renderer, plan: FramePlan, w: int, h: int) -> np.ndarray:
-    fast = getattr(renderer, "render_u8", None)
-    if fast is not None:
-        return fast(plan, w, h)
-    img = renderer.render(plan, w, h)
-    out = np.empty((h, w, 4), np.uint8)
-    out[..., :3] = np.clip(img[..., :3] * img[..., 3:4] * 255 + 0.5, 0, 255)
-    out[..., 3] = 255
-    return out
+def render_u8(renderer, plan: FramePlan, w: int, h: int, alpha: bool = False) -> np.ndarray:
+    return renderer.render_u8(plan, w, h, alpha=True) if alpha else renderer.render_u8(plan, w, h)
 
 
 @dataclass(slots=True)
@@ -70,6 +67,7 @@ class Picture:
     plan: FramePlan
     image: np.ndarray
     before: np.ndarray | None = None
+    complete: bool = True  # False when a file it needs could not be read
 
     @property
     def nbytes(self) -> int:
@@ -84,6 +82,7 @@ class Job:
     generation: int
     plan: FramePlan | None = None
     seconds: float = 0.0
+    complete: bool = True
 
 
 class FrameStore:
@@ -93,7 +92,7 @@ class FrameStore:
         self._on_done = on_done
         self._on_error = on_error
         self.budget = budget
-        self.cost = 0.0  # running average, seconds for one picture
+        self._times: deque[float] = deque(maxlen=7)
         self.scene: Scene | None = None
         self.generation = 0
         self.center = 0
@@ -108,6 +107,15 @@ class FrameStore:
         self._threads = [threading.Thread(target=self._work, name=f"frames-{i}", daemon=True) for i in range(threads)]
         for t in self._threads:
             t.start()
+
+    @property
+    def cost(self) -> float:
+        """Usual seconds for one picture. The middle of the last few, so one slow start does not count. 0 when unknown."""
+        t = sorted(self._times)
+        return t[len(t) // 2] if t else 0.0
+
+    def forget_cost(self) -> None:
+        self._times.clear()
 
     # ---- asked from the UI thread
     def set_scene(self, scene: Scene | None) -> None:
@@ -212,9 +220,10 @@ class FrameStore:
         try:
             job.plan = job.scene.plan(job.frame)
             renderer = self._renderer()
-            image = render_u8(renderer, job.plan, w, h)
+            image = render_u8(renderer, job.plan, w, h, job.scene.alpha)
+            job.complete = bool(getattr(renderer, "complete", True))
             if job.scene.compare:
-                before = render_u8(renderer, without(job.plan, "grade"), w, h)
+                before = render_u8(renderer, without(job.plan, "grade"), w, h, job.scene.alpha)
             self._failed = ""
         except Exception as e:
             if str(e) != self._failed:  # once, not once a frame
@@ -233,11 +242,11 @@ class FrameStore:
             if self._busy.get(key) == job.generation:
                 del self._busy[key]
             if result is not None:
-                self.cost = job.seconds if self.cost == 0 else self.cost * 0.8 + job.seconds * 0.2
+                self._times.append(job.seconds)
                 old = self._pictures.get(key)
                 scene_same = self.scene is not None and self.scene.timeline_id == job.scene.timeline_id and self.scene.compare == job.scene.compare
                 if scene_same and (old is None or old.generation <= job.generation):
-                    pic = Picture(job.generation, job.plan, *result)
+                    pic = Picture(job.generation, job.plan, *result, job.complete)
                     self._bytes += pic.nbytes - (old.nbytes if old else 0)
                     self._pictures[key] = pic
                     self._trim(key)

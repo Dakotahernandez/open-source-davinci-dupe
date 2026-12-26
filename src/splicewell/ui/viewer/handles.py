@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 
+from ...effects import registry
+from ...model.params import set_value
 from .. import theme
 from .geometry import Placement, Snap, place, rotate, snap_box, with_transform
 from .overlays import Overlay, OverlayManager, ViewTransform
 
 REACH = 9.0  # widget pixels around a handle that still count as on it
-MODES = {"transform": "Move and scale", "crop": "Crop", "points": "Effect points", "off": "No handles"}
+MODES = {"transform": "Move and scale", "crop": "Crop", "points": "Effect points and shapes", "off": "No handles"}
 
 
 def dot(p: QPainter, at: QPointF, size: float = 4.0, fill: QColor | None = None, square: bool = True) -> None:
@@ -340,9 +343,103 @@ class CropHandles(ClipOverlay):
         self.edit(lambda c: with_transform(c, f, **{k: round(val, 5) for k, val in vals.items()}))
 
 
-def install(session, manager: OverlayManager) -> None:
-    for cls in (TransformHandles, CropHandles):
+def places(definition) -> list:
+    """The params of an effect that are places on the picture, given as 0..1 across and down."""
+    return [d for d in definition.params if d.kind == "point" and 1.0 <= d.max <= 3.0] if definition else []
+
+
+class PointHandles(ClipOverlay):
+    """Every place an effect or title on the selected clip has: a position, a centre, the pins of a corner pin."""
+
+    mode, label = "points", "Move point"
+
+    def items(self) -> list[tuple[str, object, tuple[float, float]]]:
+        """(effect id, param, where it is now)."""
+        pl = self.placement()
+        if pl is None:
+            return []
+        c, out = pl.clip, []
+        for e in ((c.generator,) if c.generator else ()) + c.effects:
+            defs = places(registry.get(e.type)) if e.enabled else []
+            if defs:
+                now = registry.resolve(e, pl.frame)
+                out += [(e.id, d, now[d.id]) for d in defs]
+        return out
+
+    def visible(self) -> bool:
+        return (self.manager.mode == self.mode and bool(self.items())) or self.grip is not None
+
+    def paint(self, p, view) -> None:
+        pl, items = self.placement(), self.items()
+        for eid in dict.fromkeys(i[0] for i in items):
+            pts = [view.to_widget(*pl.to_canvas(*at)) for e, _d, at in items if e == eid]
+            if len(pts) >= 4:  # a corner pin: join its corners, going round
+                c = QPointF(sum(q.x() for q in pts) / len(pts), sum(q.y() for q in pts) / len(pts))
+                outline(p, sorted(pts, key=lambda q: math.atan2(q.y() - c.y(), q.x() - c.x())))
+        f = p.font()
+        f.setPixelSize(11)
+        p.setFont(f)
+        for _e, d, at in items:
+            q = view.to_widget(*pl.to_canvas(*at))
+            for w, col in ((3, QColor(0, 0, 0, 150)), (1.4, theme.color("accent"))):
+                p.setPen(QPen(col, w))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(q, 6, 6)
+                p.drawPoint(q)
+            w = p.fontMetrics().horizontalAdvance(d.label) + 10
+            r = QRectF(q.x() - w / 2, q.y() - 30, w, 18)  # above, where it does not cover what the point places
+            if r.top() < 0:
+                r.moveTop(q.y() + 12)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 150))
+            p.drawRoundedRect(r, 3, 3)
+            p.setPen(theme.color("text"))
+            p.drawText(r, Qt.AlignCenter, d.label)
+
+    def hit(self, x, y, view):
+        pl, at = self.placement(), view.to_widget(x, y)
+        return next(((e, d) for e, d, uv in reversed(self.items()) if near(at, view.to_widget(*pl.to_canvas(*uv)))), None)
+
+    def cursor(self, x, y, view):
+        return Qt.SizeAllCursor if self.hit(x, y, view) else None
+
+    def move(self, x, y, view, mods) -> None:
+        pl, (eid, d) = self.start, self.grip
+        u, v = pl.to_source(x, y)
+        if not mods & (Qt.ControlModifier | Qt.MetaModifier):
+            for t in (0.0, 0.5, 1.0):
+                a, b = pl.to_canvas(t, v), pl.to_canvas(u, t)
+                u = t if math.hypot(a[0] - x, a[1] - y) * view.scale < REACH else u
+                v = t if math.hypot(b[0] - x, b[1] - y) * view.scale < REACH else v
+        value = tuple(round(min(max(n, d.min), d.max), 5) for n in (u, v))
+
+        def change(e):
+            return replace(e, params={**e.params, d.id: set_value(e.params.get(d.id, d.default), pl.frame, value)}) if e is not None and e.id == eid else e
+
+        self.edit(lambda c: replace(c, generator=change(c.generator), effects=tuple(change(e) for e in c.effects)))
+
+
+def install(session, services) -> None:
+    from .shapes import ShapeHandles
+
+    manager = services.overlays
+    for cls in (TransformHandles, CropHandles, PointHandles):
         manager.register(cls(session, manager))
+    manager.register(ShapeHandles(session, services, manager))
+
+    def added(old, new) -> None:
+        """A new effect that has places on the picture shows them at once."""
+        if manager.mode == "off" or old.timelines is new.timelines:
+            return
+        a, b = old.timeline(session.timeline_id), new.timeline(session.timeline_id)
+        for c in session.selected_clips() if a and b and a is not b else ():
+            was = a.find_clip(c.id)
+            if was and len(c.effects) == len(was[1].effects) + 1:
+                fresh = next(e for e in c.effects if all(e.id != o.id for o in was[1].effects))
+                if places(registry.get(fresh.type)):
+                    manager.set_mode("points")
+
+    session.project_changed.connect(added)
 
 
-__all__ = ["CropHandles", "MODES", "TransformHandles", "install"]
+__all__ = ["CropHandles", "MODES", "PointHandles", "TransformHandles", "install", "places"]

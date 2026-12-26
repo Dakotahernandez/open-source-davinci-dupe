@@ -235,3 +235,65 @@ def test_full_screen_feed_gets_pictures(ui, qtbot):
     qtbot.waitUntil(lambda: feed.view.image is sv.player.last_frame and sv.player.last_frame_index == 7, timeout=5000)
     feed.close()
     assert not w.feeds and not sv.actions["view.second_screen"].isChecked()
+
+
+def test_reference_picture_and_plan_view(ui, qtbot):
+    s, sv, w = ui()
+    pl = sv.player
+    ref = np.full((20, 20, 4), 77, np.uint8)
+    pl.reference = ref
+    pl.compare = True
+    qtbot.waitUntil(lambda: pl.before_frame is ref and pl._asked is None, timeout=5000)
+    pl.compare = False
+    pl.reference = None
+    pl.plan_view = lambda plan: replace(plan, items=())
+    qtbot.waitUntil(lambda: pl._asked is None and pl.last_frame[0, 0, 0] == 0, timeout=5000)
+    pl.plan_view = None
+    qtbot.waitUntil(lambda: pl._asked is None and pl.last_frame[0, 0, 0] == 255, timeout=5000)
+    assert pl.before_frame is None
+
+
+def test_settings_reach_the_player(ui):
+    _s, sv, w = ui()
+    sv.settings.set("playback.quality", "quarter")
+    assert sv.player.quality == "quarter" and w.quality_button.text() == "Quarter"
+    sv.settings.set("playback.volume", 0)
+    assert sv.player.sound.device.volume == 0
+    sv.settings.set("playback.cache_mb", 256)
+    assert sv.player.store.budget == 256 * 1024 * 1024
+    sv.settings.reset("playback.")
+
+
+def test_missing_file_is_said_on_the_picture(ui, qtbot, tmp_path):
+    from splicewell.model import MediaItem, VideoInfo
+
+    s, sv, w = ui()
+    from fractions import Fraction
+
+    m = MediaItem("m1", "gone.mp4", str(tmp_path / "gone.mp4"), "video", Fraction(5), VideoInfo(320, 180, Fraction(24)))
+    s.add_media([m])
+    s.update_clip("Swap", clip(s).id, lambda c: replace(c, kind="media", generator=None, media_id="m1"))
+    qtbot.waitUntil(lambda: bool(w.view.note), timeout=5000)
+    s.undo()
+    qtbot.waitUntil(lambda: not w.view.note, timeout=5000)
+
+
+def test_transparency_shows_squares(ui, qtbot):
+    s, sv, w = ui(Transform(scale_x=0.5, scale_y=0.5))
+    w._transparency(True)
+    qtbot.waitUntil(lambda: sv.player._asked is None and sv.player.last_frame[0, 0, 3] == 0, timeout=5000)
+    s.set_selection(())
+    img = w.view.grab().toImage()
+    r = w.view.view().rect()
+    seen = {img.pixelColor(int(r.x()) + 20 + 8 * i, int(r.y()) + 20).red() for i in range(4)}
+    assert len(seen) == 2 and min(seen) > 40
+    w._transparency(False)
+    qtbot.waitUntil(lambda: sv.player.last_frame[0, 0, 3] == 255, timeout=5000)
+
+
+def test_opening_a_project_goes_back_to_the_start(ui):
+    s, sv, w = ui()
+    s.set_playhead(30)
+    assert w.tc.text().endswith("01:06")
+    s.open_project(new_project())
+    assert sv.player.position == 0 and w.tc.text() == "01:00:00:00" and w.view.message
