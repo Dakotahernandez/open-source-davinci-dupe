@@ -129,6 +129,7 @@ class TimelinePanel(QWidget):
         self.picker.setToolTip("Switch to another timeline")
         self.picker.setAccessibleName("Timeline")
         self.picker.activated.connect(lambda i: self.session.set_timeline(self.picker.itemData(i)))
+        self.picker.activated.connect(lambda _i: self.canvas.setFocus())  # so that Space plays again
         lay.addWidget(self.picker, 1)
         self.services.actions["timeline.new"].setIcon(icon("add"))
         self.services.actions["timeline.settings"].setIcon(icon("settings"))
