@@ -243,49 +243,63 @@ def run(report_path: str = "") -> int:
         n = sum(d["max_output_channels"] > 0 for d in sounddevice.query_devices())
         return f"{sounddevice.get_portaudio_version()[1]}, {n} output devices"
 
-    def export(folder: Path) -> str:
+    def draw(folder: Path) -> str:
+        """Both ways of drawing give the same picture. Leaves the better one for the export."""
         from .engine.cpu import CpuRenderer
         from .engine.plan import plan_frame
-        from .export.exporter import ExportSettings
-        from .export.exporter import export as write
+        from .engine.select import make_renderer
         from .media.reader import MediaSource
 
-        clip, out = folder / "clip.mp4", folder / "export.mp4"
+        clip = folder / "clip.mp4"
         sample_clip(clip)
-        project, tid = sample_project(clip)
-        source = MediaSource()
-        renderer = CpuRenderer(source)
-        if state.get("gpu"):
-            from .engine.select import make_renderer
+        state["project"], tid = sample_project(clip)
+        project = state["project"]
+        state["source"] = source = MediaSource()
+        ways = [("processor", CpuRenderer(source))]
+        best = make_renderer(source)
+        if not isinstance(best, CpuRenderer):
+            ways.append((best.name, best))
+        state["renderer"] = best
+        pictures, speeds = [], []
+        for name, renderer in ways:
+            pictures.append(renderer.render(plan_frame(project, tid, 18), *SIZE))  # also builds the shaders
+            t = time.perf_counter()
+            for i in range(FRAMES):
+                renderer.render(plan_frame(project, tid, i), 1920, 1080)
+            speeds.append(f"{name} {FRAMES / (time.perf_counter() - t):.0f}")
+        state["picture"] = np.clip(pictures[-1][..., :3] * 255, 0, 255)
+        off = float(np.abs(pictures[-1] - pictures[0]).mean() * 255)
+        if off > 2:
+            raise RuntimeError(f"the graphics card draws something else than the processor, off by {off:.1f} of 255")
+        return f"frames a second at 1920x1080: {', '.join(speeds)}"
 
-            renderer = make_renderer(source)
-        renderer.render(plan_frame(project, tid, 0), *SIZE)  # the first frame also builds the shaders
-        t = time.perf_counter()
-        for i in range(FRAMES):
-            renderer.render(plan_frame(project, tid, i), *SIZE)
-        speed = FRAMES / (time.perf_counter() - t)
-        want = np.clip(renderer.render(plan_frame(project, tid, 18), *SIZE)[..., :3] * 255, 0, 255)
-        write(project, tid, ExportSettings(str(out)), renderer=renderer)
+    def export(folder: Path) -> str:
+        from .export.exporter import export as write
+        from .export.plan import ExportSettings
+
+        project, tid = state["project"], state["project"].timelines[0].id
+        out = folder / "export.mp4"
+        write(project, tid, ExportSettings(str(out)), renderer=state["renderer"])
         frames, seconds, peak = read_back(out)
-        source.close()
-        off = np.abs(frames[18].astype(np.float32) - want).mean() if len(frames) > 18 else 255.0
+        off = np.abs(frames[18].astype(np.float32) - state["picture"]).mean() if len(frames) > 18 else 255.0
         if len(frames) != FRAMES or off > 4 or abs(seconds - 1) > 0.1 or not 0.15 < peak < 0.4:
             raise RuntimeError(f"{len(frames)} frames, picture off by {off:.1f} of 255, {seconds:.2f} s of sound at level {peak:.2f}")
-        return f"{len(frames)} frames and sound match, {type(renderer).__name__} draws {speed:.0f} frames a second at {SIZE[0]}x{SIZE[1]}"
+        return f"{len(frames)} frames and the sound match what was asked for"
 
     r.check("Window", window)
     r.check("Effects", effects)
     try:
         r.say(f"ok      Graphics card: {gpu()}")
-        from .engine import select  # noqa: F401
-
-        state["gpu"] = True
     except Exception as e:  # not a failure: the app then draws on the processor
         r.say(f"note    Graphics card: not used, {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
     r.check("Encoders", codecs)
     r.check("Sound output", sound)
     with tempfile.TemporaryDirectory(prefix="splicewell-test-", ignore_cleanup_errors=True) as d:
-        r.check("Draw and export", lambda: export(Path(d)))
+        r.check("Draw", lambda: draw(Path(d)))
+        if "picture" in state:
+            r.check("Export", lambda: export(Path(d)))
+        if "source" in state:
+            state["source"].close()
     w = state.pop("window", None)
     if w is not None:
         w.session.mark_saved("")
