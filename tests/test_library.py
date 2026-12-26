@@ -371,3 +371,19 @@ def test_new_bin_from_the_menu(panel, app):
     session.undo()
     session.undo()
     assert panel.place == ROOT and not session.project.bins
+
+
+def test_cards_keep_their_width_when_the_scroll_bar_comes_and_goes(panel, app, qtbot):
+    """They once grew without it, needed it again, and the window hung in an endless change of layout."""
+    from PySide6.QtCore import QCoreApplication, Qt
+
+    panel.show()
+    for w in range(180, 480, 13):
+        panel.grid.resize(w, 300)
+        got = []
+        for policy in (Qt.ScrollBarAlwaysOn, Qt.ScrollBarAlwaysOff):
+            panel.grid.setVerticalScrollBarPolicy(policy)
+            QCoreApplication.processEvents()
+            panel.grid._fit()
+            got.append(panel.grid.delegate.width)
+        assert got[0] == got[1]

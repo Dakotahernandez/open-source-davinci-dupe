@@ -213,8 +213,10 @@ class GridView(ItemMixin, QListView):
         self._fit()
 
     def _fit(self) -> None:
-        """Cards share the width evenly, so there is no ragged strip at the right."""
-        room = self.viewport().width() - 1
+        """Cards share the width evenly. Room for the scroll bar is always kept: if the cards grew when it goes,
+        they could need it again, and the view would switch between the two for ever."""
+        bar = self.verticalScrollBar()
+        room = self.width() - 2 * self.frameWidth() - bar.sizeHint().width() - 1
         n = max(1, round(room / self._wide + 0.2))
         w = max(72, min(room, room // n)) if room > 80 else self._wide
         if w != self.delegate.width:
