@@ -24,7 +24,8 @@ from pathlib import Path
 import av
 import numpy as np
 from av.stream import Discard
-from scipy.signal import firwin, upfirdn
+
+from .filters import firwin, upfirdn
 
 log = logging.getLogger(__name__)
 

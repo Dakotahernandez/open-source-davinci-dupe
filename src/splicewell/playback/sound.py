@@ -11,6 +11,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from ..audio import filters
 from ..audio.mixer import frame_to_sample
 from ..model.types import Project, Timeline
 from .clock import Course
@@ -174,6 +175,7 @@ class SoundOut:
                     d.start(self._scrub, 0, 1.0)
             elif what[0] == "warm":
                 d.available  # noqa: B018  (asking loads it)
+                filters.warm()
             else:
                 d.stop()
                 self._live = -1

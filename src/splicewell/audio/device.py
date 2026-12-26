@@ -20,7 +20,8 @@ log = logging.getLogger(__name__)
 
 RenderFn = Callable[[int, int], np.ndarray]  # (start sample, count) -> (count, 2) float32
 CHUNK = 1024  # samples made at a time by the worker
-STALL = 1.5  # seconds without a callback before the device is taken as gone
+LATENCY = 0.1  # seconds the device holds. With 0.04, busy drawing threads kept its callback waiting often enough to crackle
+STALL = 1.0  # seconds without a callback before the device is taken as gone
 
 
 def _sd():
@@ -220,7 +221,7 @@ class AudioOut:
         for rate in rates:
             try:
                 make = self._factory or sd.OutputStream
-                s = make(samplerate=rate, device=self.device, channels=2, dtype="float32", latency=0.04, callback=self._callback)
+                s = make(samplerate=rate, device=self.device, channels=2, dtype="float32", latency=LATENCY, callback=self._callback)
                 self._out_rate = rate
                 s.start()
                 self._last_cb = time.perf_counter()

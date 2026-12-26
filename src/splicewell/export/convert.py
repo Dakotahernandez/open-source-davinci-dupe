@@ -127,7 +127,8 @@ def to_frame(img: np.ndarray, pix_fmt: str, matrix: str = "bt709", full_range: b
         if whole:
             rgba = np.multiply(src, np.float32(1 / whole), out=buf[:n], dtype=np.float32, casting="unsafe")
         else:
-            rgba = np.clip(src, 0, 1, out=buf[:n])
+            rgba = np.fmax(src, 0, out=buf[:n])  # turns what is not a number into black
+            np.minimum(rgba, 1, out=rgba)
         a = rgba[..., 3]
         if not keep and a.min() < 1:
             rgba *= a[..., None]

@@ -47,17 +47,32 @@ class Renderer(Protocol):
         """Start a picture and return something with ``result()``. Two or three in flight keep a GPU busy."""
 
 
+STRIP = 32  # rows worked on at a time: they stay in the processor's cache, several times quicker than whole pictures
+
+
 def over(dst: np.ndarray, src: np.ndarray, blend: str = "normal") -> np.ndarray:
     """Composite straight-alpha ``src`` over ``dst``."""
     sa, da = src[..., 3:4], dst[..., 3:4]
+    plain = blend == "normal" or blend not in BLENDS
+    if plain and (sa == 1).all():
+        return src
     s, d = src[..., :3], dst[..., :3]
     opaque = bool((da == 1).all())
-    if blend != "normal" and blend in BLENDS:
+    if not plain:
         f = BLENDS[blend](d, s)
         s = f if opaque else s * (1 - da) + f * da
-    elif opaque and (sa == 1).all():
-        return src
     out = np.empty_like(dst)
+    if opaque and plain:
+        for y in range(0, len(dst), STRIP):
+            a, b, o, top = sa[y : y + STRIP], dst[y : y + STRIP], out[y : y + STRIP], src[y : y + STRIP]
+            if not a.any():
+                o[...] = b
+                continue
+            np.subtract(top, b, out=o)
+            o *= np.repeat(a.ravel(), 4).reshape(o.shape)  # four numbers a pixel, so that whole rows multiply at once
+            o += b
+            o[..., 3] = 1
+        return out
     if opaque:
         out[..., :3] = d + (s - d) * sa
         out[..., 3] = 1
@@ -108,6 +123,42 @@ def _cubic(pos: np.ndarray, n: int) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(np.clip(i + k - 1, 0, n - 1), w[k]) for k in range(4)]
 
 
+def _averaged(positions: list[np.ndarray], n: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The mean of bilinear reads at each of ``positions``, as (index, weight) pairs."""
+    k = np.float32(1 / len(positions))
+    return [t for pos in positions for i, j, f in (_taps(pos, n),) for t in ((i, (1 - f) * k), (j, f * k))]
+
+
+def _separable(img: np.ndarray, down: list, across: list) -> np.ndarray:
+    """Weighted sums of rows, then of columns. In strips that stay in the processor's cache, with no big spare arrays."""
+    h, w, sw = len(down[0][0]), len(across[0][0]), img.shape[1]
+    out = np.empty((h, w, 4), np.float32)
+    left, right = min(int(i.min()) for i, _ in across), max(int(i.max()) for i, _ in across) + 1
+    img, across = img[:, left:right], [(i - left, np.repeat(f, 4)) for i, f in across]
+    sw = right - left
+    packed = np.dtype((np.void, 16))  # a whole pixel at once is much quicker to pick than four numbers
+    got = np.empty((STRIP, w), packed)
+    for r in range(0, h, STRIP):
+        n = min(STRIP, h - r)
+        lo = min(int(i[r : r + n].min()) for i, _ in down)
+        hi = max(int(i[r : r + n].max()) for i, _ in down) + 1
+        mix = np.zeros((n, hi - lo), np.float32)
+        for i, f in down:
+            np.add.at(mix, (np.arange(n), i[r : r + n] - lo), f[r : r + n])
+        rows = (mix @ np.ascontiguousarray(img[lo:hi]).reshape(hi - lo, -1)).reshape(n, sw, 4)
+        whole = rows.view(packed)[..., 0]
+        dst, one = out[r : r + n].reshape(n, -1), got[:n]
+        for k, (i, f) in enumerate(across):
+            np.take(whole, i, axis=1, out=one, mode="clip")
+            part = one.view(np.float32)
+            if k:
+                part *= f
+                dst += part
+            else:
+                np.multiply(part, f, out=dst)
+    return out
+
+
 def _edge(pos: np.ndarray, lo: float, hi: float, soft_lo: float, soft_hi: float) -> np.ndarray:
     return np.clip((pos - lo) / soft_lo + 0.5, 0, 1) * np.clip((hi - pos) / soft_hi + 0.5, 0, 1)
 
@@ -119,10 +170,10 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
     output pixel. Enlarging and turning use a cubic. The GPU does the same steps.
     """
     sh, sw = img.shape[:2]
-    out = np.zeros((h, w, 4), np.float32)
     x0, y0, x1, y1 = bounds(p)
     x0, y0 = max(0, floor(x0)), max(0, floor(y0))
     x1, y1 = min(w, ceil(x1)), min(h, ceil(y1))
+    out = np.zeros((h, w, 4), np.float32)  # costs nothing until it is written to
     if x1 <= x0 or y1 <= y0:
         return out
     if p.is_copy:
@@ -153,21 +204,13 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
     offs = (-0.25, 0.25)  # of the two reads each way, in output pixels
     ox, oy = np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5
     if abs(m[0, 1]) < 1e-9 and abs(m[1, 0]) < 1e-9:  # not turned: rows and columns can be done apart
-        rows = res = 0
+        ypos, xpos = (m[1, 1] * oy + m[1, 2]) * ky, (m[0, 0] * ox + m[0, 2]) * kx
         if p.is_cubic:
-            for i, f in _cubic((m[1, 1] * oy + m[1, 2]) * ky, pm.shape[0]):
-                rows = rows + pm[i] * f[:, None, None]
-            for i, f in _cubic((m[0, 0] * ox + m[0, 2]) * kx, pm.shape[1]):
-                res = res + rows[:, i] * f[:, None]
+            down, across = _cubic(ypos, pm.shape[0]), _cubic(xpos, pm.shape[1])
         else:
-            for o in offs:
-                i, j, f = _taps((m[1, 1] * (oy + o) + m[1, 2]) * ky, pm.shape[0])
-                f = f[:, None, None]
-                rows = rows + pm[i] * (1 - f) + pm[j] * f
-            for o in offs:
-                i, j, f = _taps((m[0, 0] * (ox + o) + m[0, 2]) * kx, pm.shape[1])
-                f = f[:, None]
-                res = res + rows[:, i] * (1 - f) + rows[:, j] * f
+            down = _averaged([m[1, 1] * (oy + o) * ky + m[1, 2] * ky for o in offs], pm.shape[0])
+            across = _averaged([m[0, 0] * (ox + o) * kx + m[0, 2] * kx for o in offs], pm.shape[1])
+        res = _separable(pm, down, across)
         cov = _edge(m[1, 1] * oy + m[1, 2], p.rect[1], p.rect[3], p.soft[1], p.soft[3])[:, None] * _edge(
             m[0, 0] * ox + m[0, 2], p.rect[0], p.rect[2], p.soft[0], p.soft[2])[None, :]
     else:
@@ -186,11 +229,11 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
                 r, q, fy = _taps(v * ky, pm.shape[0])
                 fx, fy = fx[..., None], fy[..., None]
                 res = res + (pm[r, i] * (1 - fx) + pm[r, j] * fx) * (1 - fy) + (pm[q, i] * (1 - fx) + pm[q, j] * fx) * fy
+        if not p.is_cubic:
+            res = res * np.float32(0.25)
         cov = _edge(m[0, 0] * X + m[0, 1] * Y + m[0, 2], p.rect[0], p.rect[2], p.soft[0], p.soft[2]) * _edge(
             m[1, 0] * X + m[1, 1] * Y + m[1, 2], p.rect[1], p.rect[3], p.soft[1], p.soft[3])
     res = np.asarray(res, np.float32)
-    if not p.is_cubic:
-        res *= np.float32(0.25)
     if not solid:
         np.clip(res[..., 3], 0, 1, out=res[..., 3])
         a = res[..., 3:4]
@@ -198,6 +241,8 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
         res[..., 3] *= cov.astype(np.float32)
     else:
         res[..., 3] = cov
+    if res.shape == out.shape:
+        return res
     out[y0:y1, x0:x1] = res
     return out
 
@@ -429,7 +474,7 @@ class CpuRenderer:
         first = first_visible(plan, w, h)
         while True:
             canvas = np.empty((h, w, 4), np.float32)
-            canvas[...] = plan.background
+            canvas.reshape(h, -1)[:] = np.tile(np.asarray(plan.background, np.float32), w)
             ours = True  # False while the canvas is a picture that something else may still use
             for i, item in enumerate(plan.items[first:]):
                 if isinstance(item, TransitionPlan):

@@ -6,7 +6,6 @@ from functools import lru_cache
 
 import numpy as np
 from scipy.fft import irfft, rfft
-from scipy.signal import firwin, lfilter
 
 from ..audio.dsp import (
     Delay,
@@ -28,6 +27,7 @@ from ..audio.dsp import (
     to_db,
     widest,
 )
+from ..audio.filters import firwin, lfilter
 from .registry import EffectDef, ParamDef, register
 
 
@@ -212,6 +212,7 @@ class Limiter(Processor):
 
     def reset(self) -> None:
         self.up = Upsampler(self.OVER, self.channels, self.TAPS)
+        self.sample = Delay(self.TAPS, self.channels)
         self.wait = Delay(self.latency, self.channels)
         self.peaks = Peaks()
         self.hold = np.zeros(self.look)
@@ -221,7 +222,8 @@ class Limiter(Processor):
     def process(self, x, p):
         x = x * np.float32(from_db(p["gain"]))
         n, w = len(x), self.look
-        peak = widest(self.up(x).reshape(n, -1))
+        # The samples themselves count too: the filter between them rounds off the very top of a click.
+        peak = np.maximum(widest(self.up(x).reshape(n, -1)), widest(self.sample(x)))
         need = np.maximum(to_db(peak) - (p["ceiling"] - 0.05), 0)
         self.level = float(to_db(peak.max()))
         late = self.wait(x)

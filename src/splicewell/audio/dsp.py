@@ -15,7 +15,8 @@ from typing import Any
 import numpy as np
 from scipy.fft import irfft, next_fast_len, rfft
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
-from scipy.signal import firwin, lfilter, sosfilt, upfirdn
+
+from .filters import firwin, lfilter, section_loop, sosfilt, upfirdn
 
 QUIET = 1e-9
 
@@ -104,17 +105,12 @@ def response(sos: np.ndarray, freqs: np.ndarray, rate: int) -> np.ndarray:
     return 20 * np.log10(np.maximum(np.abs(h), 1e-9))
 
 
-try:  # scipy's own inner loop, without the checks around it, which cost more than the filter
-    from scipy.signal._sosfilt import _sosfilt as _loop
-except ImportError:
-    _loop = None
-
-
 def run_sections(sos: np.ndarray, x: np.ndarray, zi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``sosfilt`` along axis 0 of ``(n, channels)``, with ``zi`` as ``(channels, sections, 2)``."""
-    if _loop is not None:
+    loop = section_loop()
+    if loop is not None:
         y, z = np.array(x.T, np.float64, order="C"), zi.copy()
-        _loop(sos, y, z)
+        loop(sos, y, z)
         return y.T, z
     y, z = sosfilt(sos, x, axis=0, zi=zi.transpose(1, 2, 0))
     return y, np.ascontiguousarray(z.transpose(2, 0, 1))

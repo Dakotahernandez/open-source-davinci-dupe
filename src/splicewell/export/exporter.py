@@ -143,7 +143,7 @@ class _Run:
             plan = replace(plan, background=(0.0, 0.0, 0.0, 0.0))
         if not keep and self._eight_bit(plan) and (img := direct_u8(self.renderer.source, plan, f.rw, f.rh)) is not None:
             pass  # an untouched 8 bit picture needs no drawing
-        elif hasattr(self.renderer, "begin"):
+        elif hasattr(self.renderer, "begin") and not self._on_cpu:  # numbers with 16 bits only help on the way back from a card
             img = self.renderer.begin(plan, f.rw, f.rh, "u16", alpha=keep).result()
         else:
             img = self.renderer.render(plan, f.rw, f.rh)
@@ -168,14 +168,17 @@ class _Run:
         item = self.project.media_item(plan.items[0].media_id)
         return item is not None and item.video is not None and item.video.bit_depth <= 8
 
+    @property
+    def _on_cpu(self) -> bool:
+        return getattr(self.renderer, "name", "").startswith("CPU")
+
     def convert(self, got: tuple[int, np.ndarray]) -> av.VideoFrame:
         c, s = self.job.codec, self.job.settings
         return to_frame(got[1], self.job.pix_fmt, c.matrix, s.full_range or c.full_range, s.dither, c.matrix == "bt601")
 
     def frames(self, last_step: Callable | None = None) -> Ordered:
         f = self.job.framing
-        on_cpu = getattr(self.renderer, "name", "").startswith("CPU")
-        most = 6 if on_cpu else 3 if getattr(self.renderer, "parallel", False) else 1
+        most = 6 if self._on_cpu else 3 if getattr(self.renderer, "parallel", False) else 1
         r, c, depth = threads_for(most, f.rw, f.rh)
         finish = self.convert if last_step is None else lambda got: last_step(self.convert(got))
         return Ordered(self.job.frames, [(self.render, r), (finish, c)], depth)

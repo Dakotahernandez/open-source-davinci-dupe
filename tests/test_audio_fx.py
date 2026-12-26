@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pytest
 
@@ -114,6 +116,14 @@ def test_limiter_holds_the_true_peak():
     assert np.abs(y[:, 0] - quiet).max() < 1e-5 and proc.reduction == 0
 
 
+@pytest.mark.parametrize("gain", [0, 12])
+def test_limiter_stops_a_click_of_one_sample(gain):
+    x = np.zeros(R)
+    x[R // 2] = 1.0
+    y, _ = run("audio.limiter", x, ceiling=-1.0, gain=gain)
+    assert -1.2 < 20 * np.log10(np.abs(y).max()) < -1.0
+
+
 def test_gate_and_expander():
     x = np.concatenate([sine(500, 0.5, -20), sine(500, 0.8, -60), sine(500, 0.5, -20)])
     y, _ = run("audio.gate", x, threshold=-40, range=30, ratio=20, hold=20, release=50)
@@ -212,3 +222,20 @@ def test_noise_reduction():
 
 def test_response_of_nothing_is_flat():
     assert np.allclose(response(np.array([[1, 0, 0, 1, 0, 0]]), np.array([20, 1000]), R), 0)
+
+
+def test_maths_library_keeps_to_one_thread():
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_NUM_THREADS")}
+    code = "import splicewell, os; assert os.environ['OPENBLAS_NUM_THREADS'] == '1'"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60, env=env)
+
+
+def test_starting_does_not_load_the_slow_filter_library():
+    import subprocess
+    import sys
+
+    code = "import sys, splicewell.ui.main_window; assert 'scipy.signal' not in sys.modules and 'scipy.stats' not in sys.modules"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)

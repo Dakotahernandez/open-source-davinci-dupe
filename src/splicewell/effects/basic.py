@@ -29,6 +29,15 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
 
 def mix_premultiplied(a: np.ndarray, b: np.ndarray, t) -> np.ndarray:
     """Blend two straight-alpha pictures without colour fringes at transparent edges."""
+    if a.shape == b.shape and (a[..., 3] == 1).all() and (b[..., 3] == 1).all():
+        out = np.empty(a.shape, np.float32)
+        for y in range(0, len(a), 32):  # rows that stay in the processor's cache
+            p, q, o = a[y : y + 32], b[y : y + 32], out[y : y + 32]
+            np.subtract(q, p, out=o)
+            o *= np.float32(t)
+            o += p
+        out[..., 3] = 1
+        return out
     aa, ba = a[..., 3:4] * (1 - t), b[..., 3:4] * t
     alpha = aa + ba
     rgb = np.where(alpha > 1e-6, (a[..., :3] * aa + b[..., :3] * ba) / np.maximum(alpha, 1e-6), 0)
