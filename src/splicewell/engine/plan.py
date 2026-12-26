@@ -202,7 +202,7 @@ def layer_plan(project: Project, tl: Timeline, clip: Clip, frame: int, use_proxi
         if inner is None or depth > 8:
             return None
         t = source_time(clip, f, tl.fps)
-        return LayerPlan(source="group", group=plan_frame(project, inner.id, floor(t * inner.fps + Fraction(1, 1000)), use_proxies, depth + 1), **common)
+        return LayerPlan(source="group", group=plan_frame(project, inner.id, floor(t * inner.fps + Fraction(1, 1000)), use_proxies, depth + 1, clip.angle), **common)
     item = project.media_item(clip.media_id)
     if item is None or item.video is None:
         return None
@@ -233,11 +233,14 @@ def _track_item(project, tl, track: Track, frame: int, use_proxies: bool, depth:
     return layer_plan(project, tl, track.clips[i], frame, use_proxies, depth)
 
 
-def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool = False, depth: int = 0) -> FramePlan:
+def plan_frame(project: Project, timeline_id: str, frame: int, use_proxies: bool = False, depth: int = 0, angle: int = 0) -> FramePlan:
+    """``angle`` 1 and up draws only that video track, for a multicam clip."""
     tl = project.timeline(timeline_id)
     if tl is None:
         raise KeyError(timeline_id)
     tracks = tl.video_tracks()
+    if angle:
+        tracks = tracks[angle - 1:angle]
     solo = any(t.solo for t in tracks)
     items = []
     for t in tracks:

@@ -190,13 +190,13 @@ def test_keyframes_stay_with_their_pictures():
         want = {source_time(c, f, FPS): ramp and ops.evaluate(ramp, f) for f in range(60)}
         for _ in range(6):
             cs = tl.tracks[0].clips
-            p = r.choice(cs)
+            p, d = r.choice(cs), r.randint(1, 5)
             tl = r.choice((
-                lambda t=tl, p=p: ops.trim(t, p.id, "in", r.randint(1, 5), ripple=r.random() < 0.5),
-                lambda t=tl, p=p: ops.trim(t, p.id, "out", -r.randint(1, 5), ripple=True),
-                lambda t=tl, p=p: ops.split(t, r.randrange(p.start, p.end)),
-                lambda t=tl, p=p: ops.move_clips(t, [p.id], r.randint(-9, 9)),
-            ))()
+                ops.trim(tl, p.id, "in", d, ripple=r.random() < 0.5),
+                ops.trim(tl, p.id, "out", -d, ripple=True),
+                ops.split(tl, r.randrange(p.start, p.end)),
+                ops.move_clips(tl, [p.id], r.randint(-9, 9)),
+            ))
         for p in tl.tracks[0].clips:
             for f in range(p.duration):
                 assert abs(ops.evaluate(p.opacity, f) - want[source_time(p, f, FPS)]) < 1e-9

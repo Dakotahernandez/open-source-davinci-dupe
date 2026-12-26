@@ -188,6 +188,7 @@ class Clip:
     text: str = ""  # for "subtitle"
     retime_quality: str = "nearest"  # "nearest" | "blend" | "flow"
     markers: tuple[Marker, ...] = ()
+    angle: int = 0  # for "compound": 1 and up plays only that track of its kind (multicam), 0 all of them
 
     @property
     def end(self) -> int:

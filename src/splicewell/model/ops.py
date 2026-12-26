@@ -941,3 +941,4 @@ def make_compound(project: Project, timeline_id: str, ids: Iterable[str], name: 
 
 from .ops_check import validate, validate_project  # noqa: E402,F401
 from .ops_edit import *  # noqa: E402,F403
+from .ops_multicam import *  # noqa: E402,F403
