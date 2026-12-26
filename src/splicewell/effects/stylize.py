@@ -21,13 +21,14 @@ from ._lib import (
     premul,
     px,
     samp,
+    shader,
     single,
     smoothstep,
     unpremul,
     vnoise,
     with_alpha,
 )
-from .registry import EffectDef, register
+from .registry import EffectDef, GpuEffect, register
 
 # --- Film grain ----------------------------------------------------------------------------------
 
@@ -285,16 +286,16 @@ register(EffectDef(
     (fl("size", "Block size", 32, 1, 400, 1, "px"), choice("shape", "Shape", "squares", (("squares", "Squares"), ("bricks", "Bricks"), ("dots", "Dots"))),
      flag("backing", "Black behind dots", True)),
     cpu=_pixelate,
-    gpu=single(f"""
+    gpu=GpuEffect((shader("fn effect(uv: vec2f, px: vec2i) -> vec4f { return fx_pm(load(px)); }"), shader(f"""
 fn effect(uv: vec2f, px: vec2i) -> vec4f {{
-  let n = ctx.size; let q = uv * n; let s = max(p.size * ctx.scale, 1.0); let c = n * 0.5; if (s <= 1.0) {{ return load(px); }}
+  let n = ctx.size; let q = uv * n; let s = max(p.size * ctx.scale, 1.0); let c = n * 0.5; if (s <= 1.0) {{ return load0(px); }}
   let row = floor((q.y - c.y) / s + 0.5); let push = select(0.0, 0.5 * (abs(row) % 2.0), p.shape > 0.5 && p.shape < 1.5);
   let b = vec2f(floor((q.x - c.x) / s + 0.5 - push) + push, row) * s + c; var o = vec4f(0.0);
-  for (var j = 0; j < {_TAPS}; j++) {{ for (var i = 0; i < {_TAPS}; i++) {{ o += fx_at(b + ((vec2f(f32(i), f32(j)) + 0.5) / {_TAPS}.0 - 0.5) * s, n, 0.0); }} }}
+  for (var j = 0; j < {_TAPS}; j++) {{ for (var i = 0; i < {_TAPS}; i++) {{ o += fx_pat(b + ((vec2f(f32(i), f32(j)) + 0.5) / {_TAPS}.0 - 0.5) * s, n, 0.0); }} }}
   o = fx_un(o / {_TAPS * _TAPS}.0);
-  if (p.shape > 1.5) {{ o.a *= clamp(s * 0.46 - length(q - b) + 0.5, 0.0, 1.0); if (p.backing > 0.5) {{ return vec4f(o.rgb * o.a, load(px).a); }} }}
+  if (p.shape > 1.5) {{ o.a *= clamp(s * 0.46 - length(q - b) + 0.5, 0.0, 1.0); if (p.backing > 0.5) {{ return vec4f(o.rgb * o.a, load0(px).a); }} }}
   return o;
-}}"""),
+}}"""))),
     description="Large blocks of colour, for a retro look or to hide a face",
     identity=lambda p: p["size"] <= 1,
     tags=("pixelate", "censor", "blocks", "8-bit"),

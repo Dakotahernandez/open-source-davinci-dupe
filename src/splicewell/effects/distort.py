@@ -29,15 +29,17 @@ from .registry import EffectDef, ParamDef, register
 _SUB = ((-0.125, -0.375), (0.375, -0.125), (0.125, 0.375), (-0.375, 0.125))
 
 
-def warp(eid, name, params, where, code, *, edge="extend", smooth=False, uniforms=None, names=(), **kw):
+def warp(eid, name, params, where, code, *, edge="extend", smooth=False, uniforms=None, names=(), category="distort", edge_of=None, **kw):
     """Register a distortion.
 
     ``where(x, y, p, ctx) -> (x, y)`` works in pixels. ``code`` is the body of fn at(q: vec2f) -> vec2f,
     with ``n`` as the size of the picture. ``smooth`` takes four samples a pixel, for effects that shrink parts of the picture.
+    ``edge_of`` gives the edge setting from the other params, as (function of p, WGSL), for an effect with no edge param.
     A place far outside the picture (1e6 and more) stays see-through whatever the edge setting.
     """
     has_edge = edge is not None
     params = (*params, edge_param(edge)) if has_edge else tuple(params)
+    edge_np, edge_code = edge_of or ((lambda p: p["edge"]), "p.edge") if has_edge or edge_of else ((lambda p: "clear"), "1.0")
     subs = _SUB if smooth else ((0.0, 0.0),)
 
     def cpu(img, p, ctx):
@@ -56,7 +58,7 @@ def warp(eid, name, params, where, code, *, edge="extend", smooth=False, uniform
             u, v = where(x + dx * k, y + dy * k, p, ctx)
             gone = np.abs(u) > 9e5
             u, v = np.where(gone, 0, u), np.where(gone, 0, v)
-            s = samp(pm, u, v, p["edge"] if has_edge else "clear")
+            s = samp(pm, u, v, edge_np(p))
             out = out + (np.where(gone[..., None], 0, s) if gone.any() else s)
         return unpremul(np.asarray(out / len(subs), np.float32))
 
@@ -64,12 +66,12 @@ def warp(eid, name, params, where, code, *, edge="extend", smooth=False, uniform
     spread = "clamp(max(length(at(q + vec2f(1.0, 0.0), n) - at(q, n)), length(at(q + vec2f(0.0, 1.0), n) - at(q, n))) - 1.0, 0.0, 1.0)" if smooth else "1.0"
     gpu = single(f"""
 fn at(q: vec2f, n: vec2f) -> vec2f {{ {code} }}
-fn pick(q: vec2f, n: vec2f) -> vec4f {{ let s = at(q, n); if (abs(s.x) > 9e5) {{ return vec4f(0.0); }} return fx_at(s, n, {"p.edge" if has_edge else "1.0"}); }}
+fn pick(q: vec2f, n: vec2f) -> vec4f {{ let s = at(q, n); if (abs(s.x) > 9e5) {{ return vec4f(0.0); }} return fx_at(s, n, {edge_code}); }}
 fn effect(uv: vec2f, px: vec2i) -> vec4f {{
   let n = ctx.size; let q = uv * n; var s = vec4f(0.0); let k = {spread};
 {lines}  return fx_un(s / {len(subs)}.0);
 }}""", uniforms=uniforms, uniform_names=tuple(names))
-    return register(EffectDef(eid, name, "distort", params, cpu=cpu, gpu=gpu, **kw))
+    return register(EffectDef(eid, name, category, params, cpu=cpu, gpu=gpu, **kw))
 
 
 def _c(p, ctx):

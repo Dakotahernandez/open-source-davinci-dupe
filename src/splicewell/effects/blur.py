@@ -417,7 +417,7 @@ fn radius_at(q: vec2f) -> f32 {
   let d = abs(-v.x * p.sn + v.y * p.cs) / p.fh;
   return fx_smooth(p.band * 0.5, p.band * 0.5 + max(p.falloff, 1e-3), d) * p.radius * ctx.scale;
 }""", lambda p, ctx: {"sn": math.sin(math.radians(p["angle"])), "cs": math.cos(math.radians(p["angle"]))}, ("sn", "cs"),
-                   lambda p, ctx: False),
+                   lambda p, ctx: px(ctx, p["radius"]) > 20),
     description="Keeps a band in focus and blurs the rest, which makes scenes look like miniatures",
     identity=lambda p: p["radius"] <= 0,
     tags=("miniature", "focus", "bokeh"),

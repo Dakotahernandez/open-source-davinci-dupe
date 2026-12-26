@@ -277,11 +277,12 @@ fn fx_cover(q: vec2f, n: vec2f, edge: f32) -> f32 {
 }
 fn fx_at(q0: vec2f, n: vec2f, edge: f32) -> vec4f {
   let q = fx_fold(q0, n, edge);
+  let k = fx_cover(q, n, edge); if (k <= 0.0) { return vec4f(0.0); }
   let c = clamp(q - 0.5, vec2f(0.0), n - 1.0);
   let i = vec2i(floor(c)); let f = c - floor(c);
   let top = mix(fx_pm(load(i)), fx_pm(load(i + vec2i(1, 0))), f.x);
   let bot = mix(fx_pm(load(i + vec2i(0, 1))), fx_pm(load(i + vec2i(1, 1))), f.x);
-  return mix(top, bot, f.y) * fx_cover(q, n, edge);
+  return mix(top, bot, f.y) * k;
 }
 fn fx_pat(q0: vec2f, n: vec2f, edge: f32) -> vec4f {
   let q = fx_fold(q0, n, edge);
