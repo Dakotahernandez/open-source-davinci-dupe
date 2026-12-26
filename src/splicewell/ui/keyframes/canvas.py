@@ -723,7 +723,7 @@ class KeyCanvas(QWidget):
             q.setPen(color("accent"))
             q.setBrush(color("accent", 30))
             q.drawRect(self._g.data[1])
-        x = self.x_of(self.session.playhead)
+        x = round(self.x_of(self.session.playhead)) + 0.5
         if x >= left:
             q.setPen(QPen(color("playhead"), 1))
             q.drawLine(QPointF(x, 6), QPointF(x, h))

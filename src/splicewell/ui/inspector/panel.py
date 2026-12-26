@@ -193,7 +193,7 @@ class InspectorPanel(QWidget):
         lay.addWidget(self.tabs)
         self.stack = QStackedWidget()
         lay.addWidget(self.stack, 1)
-        self.setMinimumWidth(300)
+        self.setMinimumWidth(320)
         self.tabs.currentChanged.connect(self._tab)
         session.selection_changed.connect(self.retarget)
         session.timeline_changed.connect(lambda _t: self.retarget())

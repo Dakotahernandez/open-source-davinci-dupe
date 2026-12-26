@@ -23,7 +23,7 @@ from ...model.params import set_value
 from ..icons import icon
 from ..theme import color
 from ..widgets import BoolField, ChoiceField, EffectEditor, ParamRow, PathBinding, sync_for
-from ..widgets.paths import find_owner, get_path, update_param
+from ..widgets.paths import find_owner, get_path, local_frame, update_param
 from .graphs import BAND_COLOURS, EqGraph, LevelGraph
 
 WITH_LEVELS = ("audio.compressor", "audio.limiter", "audio.gate", "audio.deesser", "audio.ducker", "audio.voice")
@@ -91,9 +91,13 @@ class EffectWindow(QWidget):
         _t, owner = find_owner(self.session.timeline, self.tid)
         return get_path(owner, self.path) if owner is not None else None
 
+    def _frame(self) -> int:
+        """The playhead as this owner's keys count it: a clip's keys start at the clip."""
+        return local_frame(find_owner(self.session.timeline, self.tid)[1], self.session.playhead)
+
     def values(self) -> dict:
         e = self.effect()
-        return registry.resolve(e, self.session.playhead) if e is not None else self.definition.defaults()
+        return registry.resolve(e, self._frame()) if e is not None else self.definition.defaults()
 
     def processor(self):
         """The running effect, while the timeline plays."""
@@ -112,7 +116,7 @@ class EffectWindow(QWidget):
             return
         self.on.set_value(e.enabled)
         tl = self.session.timeline
-        t = tl.track(self.tid) if self.tid else None
+        t = find_owner(tl, self.tid)[1] if self.tid else None
         self.where.setText(f"on {t.name}" if t else "on the master")
         if self.graph is not None:
             self.graph.update()
@@ -121,7 +125,7 @@ class EffectWindow(QWidget):
         self.session.edit_timeline("Turn effect on or off", lambda tl: update_param(tl, self.tid, self.path, lambda e: replace(e, enabled=on)))
 
     def set_params(self, label: str, values: dict, done: bool = True) -> None:
-        head = self.session.playhead
+        head = self._frame()
 
         def go(tl):
             for k, v in values.items():
@@ -231,7 +235,8 @@ class EffectWindow(QWidget):
             return replace(o, **{field: es[:i]})
 
         if self.tid:
-            t = before(tl.track(self.tid))
+            track, owner = find_owner(tl, self.tid)
+            t = before(owner) if track is None else replace(track, clips=(before(owner),), transitions=(), effects=())
             tl = replace(tl, tracks=(replace(t, muted=False, solo=False, gain_db=0.0, pan=0.0),), master_effects=(), master_gain_db=0.0)
         else:
             tl = replace(before(tl), master_gain_db=0.0)

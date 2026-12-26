@@ -1,4 +1,7 @@
-"""Saved effect stacks, one JSON file each in the user's settings folder."""
+"""Saved effect stacks and title looks, one JSON file each in the user's settings folder.
+
+``kind`` keeps them apart: "picture", "sound" or "title".
+"""
 
 from __future__ import annotations
 
@@ -22,28 +25,28 @@ def folder() -> Path:
     return Path(base) / "presets" / "effects"
 
 
-def _file(name: str, sound: bool) -> Path:
+def _file(name: str, kind: str) -> Path:
     slug = re.sub(r"[^\w-]+", "-", name.strip().lower()).strip("-") or "preset"
-    return folder() / f"{'sound-' if sound else ''}{slug}.json"
+    return folder() / f"{kind}-{slug}.json"
 
 
-def save(name: str, effects: Sequence[EffectInstance], sound: bool = False) -> Path:
-    path = _file(name, sound)
+def save(name: str, effects: Sequence[EffectInstance], kind: str = "picture") -> Path:
+    path = _file(name, kind)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"app": "splicewell", "name": name.strip(), "sound": sound, "effects": json.loads(effects_to_json(effects))},
+    tmp.write_text(json.dumps({"app": "splicewell", "name": name.strip(), "kind": kind, "effects": json.loads(effects_to_json(effects))},
                               indent=1), "utf-8")
     tmp.replace(path)
     return path
 
 
-def load_all(sound: bool = False) -> list[tuple[str, tuple[EffectInstance, ...], Path]]:
+def load_all(kind: str = "picture") -> list[tuple[str, tuple[EffectInstance, ...], Path]]:
     """(name, effects with new ids, file), by name. Files that cannot be read are skipped."""
     out = []
     for path in folder().glob("*.json") if folder().is_dir() else ():
         try:
             d = json.loads(path.read_text("utf-8"))
-            if d.get("app") == "splicewell" and bool(d.get("sound")) == sound:
+            if d.get("app") == "splicewell" and d.get("kind") == kind:
                 fx = effects_from_json(json.dumps(d["effects"]))
                 if fx:
                     out.append((str(d["name"]), fx, path))

@@ -23,6 +23,7 @@ from ...model.types import Clip, Timeline
 from ..icons import icon
 from ..widgets import FIELD_H, LABEL_W, NumberField, PathBinding, sync_for
 from ..widgets.paths import find_owner
+from ..widgets.rows import label_width
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +130,7 @@ class Page(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         self.setFocusPolicy(Qt.NoFocus)
         self.body = QWidget()
+        self.body.setMinimumWidth(1)  # always as wide as the panel: rows shrink, nothing is cut off at the side
         self.column = QVBoxLayout(self.body)
         self.column.setContentsMargins(0, 0, 0, 0)
         self.column.setSpacing(0)
@@ -175,6 +177,10 @@ class PlainRow(QWidget):
         self._on = on_refresh
         if on_refresh:
             sync_for(session).add(self)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self.label.setFixedWidth(label_width(self.width()))
 
     def refresh(self, playhead_only: bool = False) -> None:
         if not playhead_only and self._on:

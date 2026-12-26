@@ -91,11 +91,11 @@ def test_ramps_use_the_same_footage(kind, n):
 def test_presets(tmp_path, monkeypatch):
     monkeypatch.setenv("SPLICEWELL_CONFIG", str(tmp_path))
     presets.save("My look!", [E("color.exposure", {"stops": 1.0})])
-    presets.save("Loud", [E("sound.x")], sound=True)
+    presets.save("Loud", [E("sound.x")], "sound")
     (tmp_path / "presets/effects/bad.json").write_text("{")
     (name, fx, path), = presets.load_all()
     assert name == "My look!" and fx[0].params == {"stops": 1.0}
-    assert [n for n, _f, _p in presets.load_all(True)] == ["Loud"]
+    assert [n for n, _f, _p in presets.load_all("sound")] == ["Loud"]
     presets.delete(path)
     assert presets.load_all() == []
 
@@ -243,6 +243,21 @@ def test_title_text_is_live(panel, s):
     assert clip(s, "title").generator.params[pid] == "Hello"
 
 
+def test_title_looks(panel, s, tmp_path, monkeypatch):
+    monkeypatch.setenv("SPLICEWELL_CONFIG", str(tmp_path))
+    s.set_selection({"title"})
+    page = panel.pages["title"]
+    get = lambda: clip(s, "title").generator.params  # noqa: E731
+    page.editor.rows["text"]._edited(0, "Mine", True)
+    page.apply_look("Big", {"text": "Theirs", "size": 170.0, "not_there": 1})
+    assert get() == {"text": "Mine", "size": 170.0}, "a look keeps the words"
+    presets.save("Saved", [clip(s, "title").generator], "title")
+    page.apply_look("Small", {"size": 20.0})
+    (_name, fx, _path), = presets.load_all("title")
+    page.apply_look("Saved", fx[0].params)
+    assert get()["size"] == 170.0
+
+
 def test_transition_page(panel, s):
     s.set_selection({"tr"})
     page = panel.pages["transition"]
@@ -354,3 +369,29 @@ def test_attribute_commands(panel, s):
     assert clip(s, dst.id).transform == dst.transform
 
 
+
+
+def test_sound_effects_on_a_clip(panel, s):
+    sound = s.timeline.audio_tracks()[0].clips[1]
+    s.set_selection({sound.id})
+    st = panel.pages["audio"].stack
+    st.add("audio.eq")
+    eid = clip(s, sound.id).effects[0].id
+    st.open_window(eid)
+    w = st._windows[eid]
+    w.set_params("x", {"b2_gain": 3.0})
+    assert clip(s, sound.id).effects[0].params["b2_gain"] == 3.0 and sound.name in w.where.text()
+    st.remove(0)
+    assert not st._windows, "the window closes with its effect"
+
+
+def test_transition_looks_fit_the_track(panel, s):
+    a1 = s.timeline.audio_tracks()[0]
+    x = Transition("ta", "audio.crossfade", a1.clips[0].id, a1.clips[1].id, 20, 8)
+    s.edit_timeline("x", lambda tl: replace_track(tl, replace(a1, transitions=(x,))))
+    s.set_selection({"ta"})
+    looks = panel.pages["transition"].type._choices
+    assert all(k.startswith("audio.") for k, _l in looks) and looks
+    s.set_selection({"tr"})
+    looks = panel.pages["transition"].type._choices
+    assert not any(k.startswith("audio.") for k, _l in looks) and looks

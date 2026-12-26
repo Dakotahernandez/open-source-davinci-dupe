@@ -137,6 +137,13 @@ class Section(QWidget):
         self.header.menu_wanted.connect(self.show_menu)
         self.set_open(self._remembered(open_), False)
 
+    def tool(self, name: str, tip: str) -> QToolButton:
+        """One more button in the header, before the others."""
+        b = self._button(name, tip)
+        self.header.row.removeWidget(b)
+        self.header.row.insertWidget(1, b)
+        return b
+
     def _button(self, name: str, tip: str) -> QToolButton:
         b = QToolButton()
         b.setIcon(icon(name, 16))

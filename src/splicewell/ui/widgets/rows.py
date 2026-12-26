@@ -150,6 +150,11 @@ class KeyNav(QWidget):
         q.drawPolygon(poly)
 
 
+def label_width(row_width: int) -> int:
+    """Labels give up some room in a narrow panel. Every row of the same width gets the same answer."""
+    return min(LABEL_W, max(72, round(row_width * 0.32)))
+
+
 class _Label(QLabel):
     double_clicked = Signal()
 
@@ -217,8 +222,8 @@ class RowBase(QWidget):
             self.keys.setSizePolicy(p)
         for w in (self.label, self.reset_button, self.keys):
             lay.setAlignment(w, Qt.AlignTop if self._tall() else Qt.AlignVCenter)
+        self.label.setFixedHeight(FIELD_H)
         if self._tall():
-            self.label.setFixedHeight(FIELD_H)
             self.reset_button.setFixedHeight(FIELD_H)
         self.label.double_clicked.connect(self.reset)
         self.reset_button.clicked.connect(self.reset)
@@ -369,6 +374,10 @@ class RowBase(QWidget):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self.refresh()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self.label.setFixedWidth(label_width(self.width()))
 
     def contextMenuEvent(self, e) -> None:
         m = QMenu(self)
@@ -543,4 +552,4 @@ class EffectEditor(QWidget):
         self.session.edit_timeline("Reset effect", go)
 
 
-__all__ = ["EffectEditor", "KeyNav", "PairRow", "ParamRow", "RowBase", "display_factor", "make_field", "LABEL_W"]
+__all__ = ["EffectEditor", "KeyNav", "PairRow", "ParamRow", "RowBase", "display_factor", "label_width", "make_field", "LABEL_W"]

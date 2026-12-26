@@ -72,10 +72,12 @@ class EffectStack(QWidget):
     def __init__(self, session, services, ids: Callable[[], Sequence[str]], sound: bool = False, parent: QWidget | None = None):
         super().__init__(parent)
         self.session, self.services, self.ids, self.sound = session, services, ids, sound
+        self._kind = "sound" if sound else "picture"
         self._cards: list[Section] = []
         self._shape: object = None
         self._mark = -1  # where a dragged effect would land
         self._closed: set[str] = set()
+        self._windows: dict[str, QWidget] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -153,6 +155,9 @@ class EffectStack(QWidget):
             if len(states) > 1:
                 card.switch.set_mixed(True)
         self.copy_button.setEnabled(bool(self.effects()))
+        for w in list(self._windows.values()):
+            if w.effect() is None:
+                w.close()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
@@ -180,6 +185,9 @@ class EffectStack(QWidget):
         card = Section(d.name if d else e.type, enable=True, menu=lambda m: self._card_menu(m, n), reset=True, draggable=True,
                        open_=e.id not in self._closed)
         card.effect_id = e.id
+        if self.sound and single and d is not None:
+            b = card.tool("external", "Open the controls in their own window, with the graph")
+            b.clicked.connect(lambda: self.open_window(e.id))
         card.header.setToolTip(((d.description + "\n") if d and d.description else "") + "Drag to change the order")
         editor = EffectEditor(self.session, lambda: self.ids(), ("effects", e.id if single else n))
         if single and e.type == "repair.stabilize":
@@ -221,6 +229,21 @@ class EffectStack(QWidget):
 
         self._edit("Switch effect on" if on else "Switch effect off", lambda fx: edits.replace_effect(fx, n, lambda e: replace(e, enabled=on)))
 
+    def open_window(self, eid: str) -> None:
+        """The same window as the mixer's, for an effect on a clip or a track."""
+        from ..mixer.fxwindow import EffectWindow
+
+        w = self._windows.get(eid)
+        if w is None:
+            w = self._windows[eid] = EffectWindow(self.session, self.services, self.ids()[0], eid, self)
+            w.closed.connect(lambda: self._windows.pop(eid, None))
+            w.adjustSize()
+            at = self.mapToGlobal(QPoint(-w.width() - 24, 0))
+            screen = self.screen().availableGeometry()
+            w.move(max(screen.left() + 8, at.x()), min(max(at.y(), screen.top() + 30), max(screen.top() + 30, screen.bottom() - w.height())))
+        w.show()
+        w.raise_()
+
     # ---- menus
     def _popup(self, m: QMenu, under: QWidget) -> None:
         m.exec(under.mapToGlobal(QPoint(0, under.height())))
@@ -246,7 +269,7 @@ class EffectStack(QWidget):
 
     def _more_menu(self) -> None:
         m, fx = QMenu(self), self.effects()
-        saved = presets.load_all(self.sound)
+        saved = presets.load_all(self._kind)
         if saved:
             use = m.addMenu("Apply preset")
             gone = m.addMenu("Delete preset")
@@ -262,7 +285,7 @@ class EffectStack(QWidget):
         name, ok = QInputDialog.getText(self, "Save preset", "Name", text=d.name if d else "")
         if ok and name.strip():
             try:
-                presets.save(name, effects, self.sound)
+                presets.save(name, effects, self._kind)
                 self.session.status.emit(f"Saved the preset {name.strip()}")
             except OSError as e:
                 self.session.status.emit(f"The preset was not saved: {e.strerror or e}")

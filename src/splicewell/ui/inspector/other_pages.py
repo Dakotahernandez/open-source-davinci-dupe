@@ -7,9 +7,10 @@ from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtWidgets import QLabel, QSizePolicy
+from PySide6.QtWidgets import QInputDialog, QLabel, QMenu, QSizePolicy
 
 from ...effects import registry
+from ...effects.presets import presets_of
 from ...effects.registry import ParamDef
 from ...model import ops
 from ...model.timecode import can_drop, format_tc, parse_tc, rate_label
@@ -17,7 +18,7 @@ from ...model.types import Clip, Track, Transition
 from ..theme import TAGS
 from ..widgets import ChoiceField, EffectEditor, PairRow, ParamRow, Section
 from ..widgets.paths import find_owner, update_owner
-from . import edits
+from . import edits, presets
 from .clip_pages import PAN, VOLUME, write_duration
 from .common import OpBinding, Page, PlainRow, frames, note, num, time_field
 from .stack import EffectStack
@@ -41,13 +42,61 @@ class GeneratorPage(Page):
     def build(self) -> None:
         s = self.session
         self.editor = EffectEditor(s, lambda: self.t.generator, ("generator",))
-        self.main = self.add(Section("Title", key="generator", reset=True))
+        self.main = self.add(Section("Title", key="generator", reset=True, menu=self._menu))
         self.main.add(self.editor)
         self.main.reset_requested.connect(self.editor.reset)
         timing = self.add(Section("Timing", key="generator_time"))
         timing.add(ParamRow(s, frames("duration", "Length", lo=1),
                             OpBinding(s, lambda: self.t.generator, ("duration",), lambda tl, i, v: write_duration(tl, i, v, False)),
                             make=time_field(s), resettable=False))
+
+    def apply_look(self, name: str, params: dict[str, Any]) -> None:
+        """Take over every setting of a look except the words. Settings it leaves out go back to their defaults."""
+        d = self.editor.definition()
+        if d is None:
+            return
+        words = {p.id for p in d.params if p.kind == "text"}
+        known = {p.id for p in d.params} - words
+        ids = self.t.generator
+
+        def look(g):
+            return replace(g, params={**{k: v for k, v in params.items() if k in known}, **{k: v for k, v in g.params.items() if k in words}})
+
+        def go(tl):
+            for i in ids:
+                tl = update_owner(tl, i, lambda c: replace(c, generator=look(c.generator)))
+            return tl
+
+        self.session.edit_timeline(f"Apply {name}", go)
+
+    def _menu(self, m: QMenu) -> None:
+        g, d = self.editor.effect(), self.editor.definition()
+        if g is None or d is None:
+            return
+        ready = presets_of(g.type)
+        mine = [(n, fx[0], f) for n, fx, f in presets.load_all("title") if fx[0].type == g.type]
+        if ready or mine:
+            sub = m.addMenu("Use a look")
+            for p in ready:
+                sub.addAction(p.name, lambda p=p: self.apply_look(p.name, p.params))
+            if ready and mine:
+                sub.addSeparator()
+            for n, e, _f in mine:
+                sub.addAction(n, lambda n=n, e=e: self.apply_look(n, e.params))
+        m.addAction("Save this look...", lambda: self._save(g))
+        if mine:
+            gone = m.addMenu("Delete a look")
+            for n, _e, f in mine:
+                gone.addAction(n, lambda f=f: presets.delete(f))
+
+    def _save(self, g) -> None:
+        name, ok = QInputDialog.getText(self, "Save look", "Name")
+        if ok and name.strip():
+            try:
+                presets.save(name, [g], "title")
+                self.session.status.emit(f"Saved the look {name.strip()}")
+            except OSError as e:
+                self.session.status.emit(f"The look was not saved: {e.strerror or e}")
 
     def retarget(self) -> None:
         d = self.editor.definition()
@@ -96,7 +145,8 @@ class TransitionPage(Page):
         track, tr = self._found()
         if tr is None:
             return
-        self.type.set_choices((d.id, d.name) for d in registry.all_effects("transition"))
+        sound = track.kind == "audio"
+        self.type.set_choices((d.id, d.name) for d in registry.all_effects("transition") if d.id.startswith("audio.") == sound)
         self.type.set_value(tr.type)
         self.align_row.setVisible(bool(tr.clip_a and tr.clip_b))
         a = edits.alignment(track, tr)

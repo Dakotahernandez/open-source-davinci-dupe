@@ -419,7 +419,10 @@ class NumberField(QWidget):
             return
         inner = r.adjusted(7, 0, -7, 0)
         fm = q.fontMetrics()
-        if self.prefix:
+        need = fm.horizontalAdvance(self.text())
+        if inner.width() < need:
+            inner = r.adjusted(3, 0, -3, 0)
+        if self.prefix and fm.horizontalAdvance(self.prefix) + 5 + need <= inner.width():
             q.setPen(color("text_faint"))
             q.drawText(inner, Qt.AlignVCenter | Qt.AlignLeft, self.prefix)
             inner.setLeft(inner.left() + fm.horizontalAdvance(self.prefix) + 5)
@@ -447,6 +450,7 @@ class SliderField(QWidget):
         super().__init__(parent)
         self.number = NumberField(value, lo, hi, step, unit, soft=soft, **kw)
         self.number.setFixedWidth(number_width)
+        self._number_width = number_width
         self.groove = _Groove(self.number)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -456,6 +460,16 @@ class SliderField(QWidget):
         self.number.edited.connect(self._on)
         self.number.nudged.connect(self.nudged)
         self.number.reset_requested.connect(self.reset_requested)
+
+    def resizeEvent(self, e) -> None:
+        """With little room the number stays and the track goes. It can still be dragged."""
+        super().resizeEvent(e)
+        wide = self.width() >= self._number_width + 48
+        self.groove.setVisible(wide)
+        self.number.setFixedWidth(self._number_width if wide else max(40, self.width()))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(56, FIELD_H)
 
     def _on(self, v, done) -> None:
         self.groove.update()
@@ -481,7 +495,6 @@ class _Groove(QWidget):
     def __init__(self, number: NumberField):
         super().__init__()
         self.n, self.down, self._hover = number, False, False
-        self.setMinimumWidth(48)
         self.setFixedHeight(FIELD_H)
         self.setCursor(Qt.PointingHandCursor)
 

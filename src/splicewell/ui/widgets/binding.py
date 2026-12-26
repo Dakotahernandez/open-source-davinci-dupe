@@ -12,7 +12,7 @@ from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 from ...model.params import Param
-from .paths import find_owner, get_path, is_locked, local_frame, update_param
+from .paths import find_owner, get_path, index, is_locked, local_frame, update_param
 
 REFRESH_MS = 33
 
@@ -116,6 +116,7 @@ class PathBinding(Binding):
 
     def items(self) -> list[tuple[Param, float]]:
         tl, out = self.session.timeline, []
+        index(tl)
         for i in self.ids():
             _t, owner = find_owner(tl, i)
             if owner is not None:

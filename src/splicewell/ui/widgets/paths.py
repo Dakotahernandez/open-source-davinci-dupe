@@ -26,12 +26,30 @@ Owner = Clip | Transition | Track | Timeline
 _missing = object()
 
 
+# The timeline on screen with everything in it by id. Rows ask for the same few owners all the time.
+_shown: tuple[Timeline | None, dict[str, tuple[Track | None, Owner]]] = (None, {})
+
+
+def index(tl: Timeline | None) -> None:
+    """Make ``find_owner`` quick for this timeline. It costs one walk, so it is for the one on screen."""
+    global _shown
+    if tl is not None and _shown[0] is not tl:
+        d: dict[str, tuple[Track | None, Owner]] = {}
+        for t in tl.tracks:
+            d[t.id] = None, t
+            for x in (*t.clips, *t.transitions):
+                d[x.id] = t, x
+        _shown = tl, d
+
+
 def find_owner(tl: Timeline | None, owner_id: str) -> tuple[Track | None, Owner | None]:
     """The track holding the owner (None for a track or the timeline) and the owner."""
     if tl is None:
         return None, None
     if owner_id in ("", tl.id):
         return None, tl
+    if _shown[0] is tl:
+        return _shown[1].get(owner_id, (None, None))
     for t in tl.tracks:
         if t.id == owner_id:
             return None, t

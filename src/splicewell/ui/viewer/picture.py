@@ -253,6 +253,10 @@ class PictureView(QWidget):
         r, g, b = (float(c) / 255 for c in box.reshape(-1, 3).mean(0))
         return r, g, b
 
+    def color_at(self, pos) -> tuple[float, float, float] | None:
+        """For the eyedropper of a colour field: the picture's own value, free of overlays and scaling."""
+        return self._sample(QPointF(pos))
+
     def mousePressEvent(self, e) -> None:
         pos, ov = e.position(), self.overlays
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.AltModifier and not (ov and ov.picking)
