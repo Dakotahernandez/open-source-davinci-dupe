@@ -41,6 +41,7 @@ class TimelineController(QObject):
         self.follow = self.pref("timeline.follow", "page")  # "page" | "smooth" | "off"
         session.snapping = self.pref("timeline.snapping", True)
         session.linked_selection = self.pref("timeline.linked", True)
+        self.outer: list[str] = []  # the timelines the person stepped in from, outermost first
         self._targets: dict[tuple[str, str], str] = {}  # (timeline id, kind) -> track id
         # Asked before the first clip goes on an empty timeline: timeline fields to change to fit it, or None.
         self.match_first: Callable[[list], dict | None] | None = None
@@ -804,11 +805,29 @@ class TimelineController(QObject):
     def open_clip(self, clip: Clip) -> None:
         """What a double click does: step into a compound clip, type a title's text, or show the source."""
         if clip.kind == "compound" and self.session.project.timeline(clip.timeline_id):
+            self.outer = [*self._trail(), self.session.timeline_id]
             self.session.set_timeline(clip.timeline_id)
         elif clip.media_id:
             self.session.preview_media_requested.emit(clip.media_id)
         elif clip.kind == "title":
             self.services.edit_title(clip.id)
+
+    def _trail(self) -> list[str]:
+        """The way in, as long as each step still holds the next as a compound clip."""
+        p, way = self.session.project, [*self.outer, self.session.timeline_id]
+        holds = lambda a, b: (tl := p.timeline(a)) and any(c.timeline_id == b for t in tl.tracks for c in t.clips)  # noqa: E731
+        return self.outer if all(holds(a, b) for a, b in zip(way, way[1:], strict=False)) else []
+
+    def back_to(self) -> Timeline | None:
+        """The timeline to go back to from inside a compound clip."""
+        way = self._trail()
+        return self.session.project.timeline(way[-1]) if way else None
+
+    def step_out(self) -> None:
+        way = self._trail()
+        if way:
+            self.outer = way[:-1]
+            self.session.set_timeline(way[-1])
 
     # ---- tracks
     def track_update(self, track_id: str, label: str, merge: str | None = None, **fields) -> None:

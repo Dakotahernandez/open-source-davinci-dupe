@@ -42,6 +42,7 @@ class EditorSession(QObject):
         self._was_dirty = False
         self.path = ""  # project file, "" until saved
         self.playhead = 0
+        self._places: dict[str, int] = {}  # where the playhead was on the timelines shown before
         self.selection: frozenset[str] = frozenset()  # clip, transition and track ids
         self.media_selection: tuple[str, ...] = ()
         self.node_id = ""
@@ -134,6 +135,7 @@ class EditorSession(QObject):
         self.path = path
         self._undo.clear()
         self._redo.clear()
+        self._places.clear()
         self._merge = None
         self._timeline_id = project.timelines[0].id if project.timelines else ""
         self.selection, self.media_selection, self.node_id, self.playhead = frozenset(), (), "", 0
@@ -161,12 +163,13 @@ class EditorSession(QObject):
 
     def set_timeline(self, timeline_id: str) -> None:
         if timeline_id != self._timeline_id and self._project.timeline(timeline_id):
+            self._places[self._timeline_id] = self.playhead
             self._timeline_id = timeline_id
             self.selection = frozenset()
-            self.playhead = 0
+            self.playhead = self._places.get(timeline_id, 0)
             self.timeline_changed.emit(timeline_id)
             self.selection_changed.emit()
-            self.playhead_changed.emit(0)
+            self.playhead_changed.emit(self.playhead)
 
     def set_playhead(self, frame: int) -> None:
         frame = max(0, int(frame))

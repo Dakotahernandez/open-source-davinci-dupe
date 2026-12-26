@@ -119,6 +119,9 @@ class TimelinePanel(QWidget):
         self.services.actions["mark.marker"].setIcon(icon("marker"))
         lay.addWidget(self._button("mark.marker"))
         line()
+        self.back = self._button("timeline.back")
+        self.back.hide()
+        lay.addWidget(self.back)
         self.picker = QComboBox()
         self.picker.setMinimumWidth(120)
         self.picker.setMaximumWidth(240)
@@ -156,6 +159,10 @@ class TimelinePanel(QWidget):
             for t in self.session.project.timelines:
                 self.picker.addItem(t.name, t.id)
             self.picker.setCurrentIndex(self.picker.findData(self.session.timeline_id))
+        outer = self.ctrl.back_to()
+        self.back.setVisible(outer is not None)
+        if outer:
+            self.back.setToolTip(f"Back to {outer.name}")
 
     # ---- scroll bars
     def _bars(self) -> None:

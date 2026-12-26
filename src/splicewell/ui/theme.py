@@ -99,6 +99,7 @@ QPushButton[role="page"] {{ background: transparent; border: 1px solid transpare
 QPushButton[role="page"]:hover {{ color: {C['text']}; background: {C['panel']}; }}
 QPushButton[role="page"]:checked {{ color: {C['text']}; background: {C['raised']}; border-color: {C['line']}; }}
 QComboBox::drop-down {{ border: none; width: 20px; }}
+QDialogButtonBox {{ dialogbuttonbox-buttons-have-icons: 0; }}
 """
 
 

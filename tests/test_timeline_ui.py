@@ -812,3 +812,14 @@ def test_match_frame_prefers_the_selected_picture(d):
     d.s.set_selection({d.clips()[0].id})
     d.w.ctrl.match_frame()
     assert seen == ["m2", "m0"]
+
+
+def test_stepping_out_of_a_compound_clip_returns_to_the_same_place(d):
+    d.s.set_selection({c.id for c in (d.clips()[1], d.clips("audio")[1])})
+    d.w.ctrl.make_compound("Inner")
+    outer = d.s.timeline_id
+    d.s.set_playhead(60)
+    d.w.ctrl.open_clip(d.clips()[1])
+    assert d.tl.name == "Inner" and d.s.playhead == 0 and not d.w.back.isHidden()
+    d.do("timeline.back")
+    assert d.s.timeline_id == outer and d.s.playhead == 60 and d.w.back.isHidden()

@@ -138,6 +138,8 @@ class Commands(QObject):
         add("timeline.replace", "Replace clip with source", c.replace_from_source, "Ctrl+F10", "Timeline", "place", lambda: have() and sel(),
             tip="Keeps the effects, the grade and the length")
         add("timeline.match_frame", "Match frame", c.match_frame, "F", "Timeline", "place", any_, tip="Opens the picture at the playhead in the source viewer")
+        add("timeline.back", "Back out of the compound clip", c.step_out, "Shift+Esc", "Timeline", "timelines", lambda: c.back_to() is not None, ic="back",
+            tip="Returns to the timeline that holds this compound clip")
         add("timeline.new", "New timeline...", self.new_timeline, "Ctrl+Alt+N", "Timeline", "timelines")
         add("timeline.duplicate", "Duplicate timeline", c.duplicate_timeline, "", "Timeline", "timelines", lambda: s.timeline is not None)
         add("timeline.delete", "Delete timeline", c.delete_timeline, "", "Timeline", "timelines", lambda: len(s.project.timelines) > 1)
