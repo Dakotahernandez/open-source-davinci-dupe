@@ -498,9 +498,20 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self.documents.open(path))
 
     # ---- the end
+    def _may_stop_jobs(self) -> bool:
+        from .dialogs import ask as asking
+
+        exports = list(self.services.exports._jobs.values())  # the render queue asks about its own
+        busy = [j for j in self.services.jobs.visible() if j not in exports]
+        if not busy:
+            return True
+        what = busy[0].title if len(busy) == 1 else f"{len(busy)} jobs"
+        return asking.ask(self, "Stop the work in the background?", f"{what} is not finished." if len(busy) == 1 else
+                          f"{what} are not finished.", [("stop", "Stop and close"), ("no", "Keep working")]) == "stop"
+
     def closeEvent(self, e) -> None:
         if not self._closing:
-            if not self.services.exports.may_quit(self) or not self.documents.may_discard():
+            if not self.services.exports.may_quit(self) or not self._may_stop_jobs() or not self.documents.may_discard():
                 e.ignore()
                 return
             self._closing = True

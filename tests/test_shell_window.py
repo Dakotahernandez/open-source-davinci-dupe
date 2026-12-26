@@ -239,3 +239,13 @@ def test_begin_starts_every_panel(window, qtbot):
         assert need.width() <= 1280 and need.height() <= 720, f"the {pid} page does not fit a small laptop"
     for name, menu in window.menus.menus.items():
         assert menu.sizeHint().height() <= 720, f"the {name} menu is too tall, fold a group in menus.py"
+
+
+def test_closing_asks_before_it_stops_work(window, monkeypatch, qtbot):
+    job = window.services.jobs.add("Collecting Film")
+    asked = []
+    monkeypatch.setattr(asking, "ask", lambda _p, _t, text, *_a, **_k: asked.append(text) or "no")
+    window.close()
+    assert window.isVisible() and asked == ["Collecting Film is not finished."]
+    job.finish()
+    qtbot.waitUntil(lambda: not window.services.jobs.jobs)
