@@ -153,6 +153,17 @@ def samp(pm: np.ndarray, x: np.ndarray, y: np.ndarray, edge: str = "extend") -> 
     return in_bands(band, x.shape[0], x.size) if x.ndim > 1 else band(slice(None))
 
 
+def halve(a: np.ndarray) -> np.ndarray:
+    """Half the size, each pixel the average of four, as a first GPU pass of scale 0.5 does it."""
+    h, w = a.shape[:2]
+    hh, hw = max(1, round(h * 0.5)), max(1, round(w * 0.5))
+    x = np.round((np.arange(hw) + 0.5) / hw * w).astype(int)
+    y = np.round((np.arange(hh) + 0.5) / hh * h).astype(int)
+    x0, x1, y0, y1 = np.clip(x - 1, 0, w - 1), np.clip(x, 0, w - 1), np.clip(y - 1, 0, h - 1), np.clip(y, 0, h - 1)
+    rows = a[y0] + a[y1]
+    return (rows[:, x0] + rows[:, x1]) * np.float32(0.25)
+
+
 def gauss_kernel(sigma: float) -> np.ndarray:
     r = max(1, math.ceil(3 * sigma))
     i = np.arange(-r, r + 1)
@@ -311,7 +322,13 @@ def single(body: str, **kw) -> GpuEffect:
 # then come back up with a smooth filter. About 31 reads a pass however wide the blur.
 
 _STAGES = ("h0", "h1", "h2", "v0", "v1", "v2")
-GAUSS_UNIFORMS = tuple(f"{s}{k}" for s in _STAGES for k in ("d", "k", "r")) + ("lw", "lh", "gedge")
+
+
+def gauss_names(prefix: str = "") -> tuple[str, ...]:
+    return tuple(f"{prefix}{s}{k}" for s in _STAGES for k in ("d", "k", "r")) + (f"{prefix}lw", f"{prefix}lh", f"{prefix}gedge")
+
+
+GAUSS_UNIFORMS = gauss_names()
 
 
 @lru_cache(256)
@@ -322,7 +339,7 @@ def _stages(sigma: float) -> tuple[tuple[float, float, int], ...]:
     out, total, stride = [], 0.0, 1.0
     for _ in range(3):
         left = math.sqrt(max(sigma * sigma - total, 1e-6))
-        reach = 5.0 * stride
+        reach = 5.0 * stride if out else 10.0
         s = min(left, reach)
         if left > reach and left < reach * 1.3:
             s = reach * 0.8  # leave the next pass a sensible amount
@@ -330,17 +347,17 @@ def _stages(sigma: float) -> tuple[tuple[float, float, int], ...]:
         total += s * s
         if s >= left - 1e-6:
             break
-        stride = math.sqrt(total) / 0.6
+        stride = max(1.0, min(math.sqrt(total) / 0.6, math.sqrt(sigma * sigma - total)))
     return tuple(out)
 
 
 def gauss_level(sx: float, sy: float) -> int:
     m = min(sx, sy)
-    return 0 if m < 6 else min(6, int(math.log2(m / 3)))
+    return 0 if m < 10 else min(6, int(math.log2(m / 5)))
 
 
-def gauss_uniforms(sx: float, sy: float, ctx, edge: str = "extend") -> dict[str, float]:
-    k = gauss_level(sx, sy)
+def gauss_uniforms(sx: float, sy: float, ctx, edge: str = "extend", prefix: str = "", level: int | None = None) -> dict[str, float]:
+    k = gauss_level(sx, sy) if level is None else level
     f = 2.0**k
     lw, lh = max(1, round(ctx.width / f)), max(1, round(ctx.height / f))
     lose = (1 - 4.0**-k) / 12 + 1 / 3 if k else 0.0
@@ -350,19 +367,38 @@ def gauss_uniforms(sx: float, sy: float, ctx, edge: str = "extend") -> dict[str,
         s = math.sqrt(max((s * n) ** 2 - lose, 0))
         for i, (stride, sig, r) in enumerate(_stages(round(s, 4))):
             u[f"{axis}{i}d"], u[f"{axis}{i}k"], u[f"{axis}{i}r"] = stride, 0.5 * (stride / sig) ** 2, float(r)
-    return u
+    return {prefix + name: v for name, v in u.items()}
 
 
-def _stage_code(name: str) -> str:
-    step = f"vec2f(p.{name}d, 0.0)" if name[0] == "h" else f"vec2f(0.0, p.{name}d)"
+def _stage_code(name: str, prefix: str = "", keep_a: bool = False) -> str:
+    n, name = prefix, prefix + name
+    step = f"vec2f(p.{name}d, 0.0)" if name[len(n)] == "h" else f"vec2f(0.0, p.{name}d)"
+    if name.endswith("0"):  # neighbours in pairs, since one filtered read between two pixels gives both
+        return f"""
+fn effect(uv: vec2f, px: vec2i) -> vec4f {{
+  let n = vec2f(p.{n}lw, p.{n}lh); let q = uv * n; let d = {step}; let r = i32(p.{name}r);
+  var s = fx_pat(q, n, p.{n}gedge); var t = 1.0; let far = d * f32(r + 1);
+  if (any(q - far < vec2f(0.0)) || any(q + far > n)) {{  // near the frame's edge, where pairs may straddle it
+    for (var i = 1; i <= r; i++) {{
+      let w = exp(-f32(i * i) * p.{name}k); s += w * (fx_pat(q + d * f32(i), n, p.{n}gedge) + fx_pat(q - d * f32(i), n, p.{n}gedge)); t += 2.0 * w;
+    }}
+    return {"vec4f(s.rgb / t, load(px).a)" if keep_a else "s / t"};
+  }}
+  for (var i = 1; i <= r; i += 2) {{
+    let w1 = exp(-f32(i * i) * p.{name}k); let w2 = select(0.0, exp(-f32((i + 1) * (i + 1)) * p.{name}k), i < r);
+    let w = max(w1 + w2, 1e-20); let o = d * (f32(i) + w2 / w);
+    s += w * (fx_pat(q + o, n, p.{n}gedge) + fx_pat(q - o, n, p.{n}gedge)); t += 2.0 * w;
+  }}
+  return {"vec4f(s.rgb / t, load(px).a)" if keep_a else "s / t"};
+}}"""
     return f"""
 fn effect(uv: vec2f, px: vec2i) -> vec4f {{
-  let n = vec2f(p.lw, p.lh); let q = uv * n; let d = {step}; let r = i32(p.{name}r);
+  let n = vec2f(p.{n}lw, p.{n}lh); let q = uv * n; let d = {step}; let r = i32(p.{name}r);
   var s = vec4f(0.0); var t = 0.0;
   for (var i = -r; i <= r; i++) {{
-    let w = exp(-f32(i * i) * p.{name}k); s += w * fx_pat(q + d * f32(i), n, p.gedge); t += w;
+    let w = exp(-f32(i * i) * p.{name}k); s += w * fx_pat(q + d * f32(i), n, p.{n}gedge); t += w;
   }}
-  return s / t;
+  return {"vec4f(s.rgb / t, load(px).a)" if keep_a else "s / t"};
 }}"""
 
 
@@ -381,13 +417,15 @@ fn fx_up(uv: vec2f, n: vec2f) -> vec4f {
 SRC_PM = "fn src(px: vec2i) -> vec4f { return fx_pm(load(px)); }\n"
 
 
-def gauss_passes(sx: float, sy: float, ctx, src: str = SRC_PM, fin: str = "") -> tuple[GpuPass, ...]:
+def gauss_passes(sx: float, sy: float, ctx, src: str = SRC_PM, fin: str = "", prefix: str = "", level: int | None = None,
+                 keep_a: bool = False) -> tuple[GpuPass, ...]:
     """Blur ``src(px)``, which must return a pm colour, and finish with ``fin``.
 
     ``fin`` defines ``fn fin(b: vec4f, uv: vec2f, px: vec2i) -> vec4f``, given the blurred pm colour.
+    ``keep_a`` passes the fourth channel through untouched, at level 0 only.
     """
-    k = gauss_level(sx, sy)
-    u = gauss_uniforms(sx, sy, ctx)
+    k = gauss_level(sx, sy) if level is None else level
+    u = gauss_uniforms(sx, sy, ctx, level=k)
     out = []
     if k:
         out.append(shader(src + """
@@ -399,9 +437,9 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
             out.append(shader("fn effect(uv: vec2f, px: vec2i) -> vec4f { return samp(uv); }", 0.5**j))
     else:
         out.append(shader(src + "fn effect(uv: vec2f, px: vec2i) -> vec4f { return src(px); }"))
-    out += [shader(_stage_code(s), 0.5**k) for s in _STAGES if u[s + "r"] > 0]
+    out += [shader(_stage_code(s, prefix, keep_a), 0.5**k) for s in _STAGES if u[s + "r"] > 0]
     fin = fin or "fn fin(b: vec4f, uv: vec2f, px: vec2i) -> vec4f { return fx_un(b); }\n"
-    read = "fx_up(uv, vec2f(p.lw, p.lh))" if k else "load(px)"
+    read = f"fx_up(uv, vec2f(p.{prefix}lw, p.{prefix}lh))" if k else "load(px)"
     out.append(shader(_UP + fin + f"fn effect(uv: vec2f, px: vec2i) -> vec4f {{ return fin({read}, uv, px); }}"))
     return tuple(out)
 
