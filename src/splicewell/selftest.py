@@ -67,6 +67,8 @@ def encoder_works(name: str) -> bool:
             cc.pix_fmt = next((f for f in ("yuv420p", "nv12", "yuv422p", "yuv422p10le") if f in formats), "yuv420p")
             cc.framerate, cc.time_base = Fraction(24), Fraction(1, 24)
             cc.bit_rate = 2_000_000
+            if name == "libx265":
+                cc.options = {"x265-params": "log-level=none"}
             frame = av.VideoFrame.from_ndarray(np.zeros((cc.height, cc.width, 3), np.uint8), "rgb24")
             frame = frame.reformat(format=cc.pix_fmt)
             frame.pts, frame.time_base = 0, cc.time_base
@@ -87,6 +89,7 @@ def encoders() -> dict[str, tuple[list[str], list[str]]]:
     import av.codec
 
     av.logging.set_level(av.logging.PANIC)
+    os.environ.setdefault("SVT_LOG", "0")
     out = {}
     for group, names in ENCODERS.items():
         have = [n for n in names if n in av.codec.codecs_available]
@@ -229,8 +232,12 @@ def run(report_path: str = "") -> int:
         return "listed above"
 
     def sound() -> str:
-        import sounddevice
-
+        try:
+            import sounddevice
+        except (ImportError, OSError):
+            raise  # the library is missing from this copy
+        except Exception as e:  # it is there, but this computer has no sound server
+            return f"PortAudio is here, but there is nothing to play on ({str(e).splitlines()[0]})"
         n = sum(d["max_output_channels"] > 0 for d in sounddevice.query_devices())
         return f"{sounddevice.get_portaudio_version()[1]}, {n} output devices"
 
@@ -274,12 +281,7 @@ def run(report_path: str = "") -> int:
     except Exception as e:  # not a failure: the app then draws on the processor
         r.say(f"note    Graphics card: not used, {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
     r.check("Encoders", codecs)
-    try:
-        r.say(f"ok      Sound output: {sound()}")
-    except Exception as e:
-        # A computer with no sound card is fine, a missing library is not.
-        r.say(f"FAILED  Sound output: {type(e).__name__}: {e}")
-        r.failed.append("Sound output")
+    r.check("Sound output", sound)
     with tempfile.TemporaryDirectory(prefix="splicewell-test-", ignore_cleanup_errors=True) as d:
         r.check("Draw and export", lambda: export(Path(d)))
     w = state.pop("window", None)

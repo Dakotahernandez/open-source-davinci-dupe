@@ -24,12 +24,12 @@ STALL = 1.5  # seconds without a callback before the device is taken as gone
 
 
 def _sd():
-    """The sounddevice module, or None when PortAudio is missing."""
+    """The sounddevice module, or None when PortAudio is missing or cannot start (no sound server on Linux)."""
     try:
         import sounddevice
 
         return sounddevice
-    except (ImportError, OSError):
+    except Exception:  # besides ImportError and OSError, its own error when PortAudio finds no server
         return None
 
 

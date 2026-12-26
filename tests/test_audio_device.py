@@ -89,7 +89,9 @@ def test_a_lost_device_does_not_stop_the_clock(monkeypatch):
 
     out = AudioOut(stream_factory=factory)
     out.start(ramp, 0)
-    time.sleep(0.3)
+    until = time.perf_counter() + 5
+    while out.position() <= 0 and time.perf_counter() < until:  # a busy computer can take a while to start
+        time.sleep(0.01)
     alive[0] = False
     a = out.position()
     time.sleep(0.4)
