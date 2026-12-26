@@ -17,7 +17,7 @@ from ..theme import color
 from . import gestures as g
 from .cursors import cursor
 from .hits import Hit, fade_handle_x, has_handles, hit_test, ruler_hit
-from .paint import ClipPainter, clip_color, name_height
+from .paint import ClipPainter, clip_color, name_height, shown_name
 from .view import clamp_height, clips_between
 
 RULER = 36
@@ -138,6 +138,7 @@ class TimelineCanvas(QWidget):
 
     def _paint_tracks(self, p: QPainter, tl: Timeline, x0: int, x1: int) -> None:
         v, dpr = self.view, self.devicePixelRatioF()
+        self.painter.begin()
         solo = {k: any(t.solo for t in tl.tracks if t.kind == k) for k in ("video", "audio")}
         w = x1 - x0
         for row in v.rows:
@@ -171,28 +172,7 @@ class TimelineCanvas(QWidget):
             p.drawRect(QRectF(a + 0.5, v.ry(row) + 1.5, max(b - a - 2, 1), row.h - 4))
         self._sticky_names(p, tl, x0)
         if sel:
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            wide, thin = QPen(color("accent"), 2), QPen(color("accent"), 1)
-            wide.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-            f0, f1 = v.xf(x0 - 3), v.xf(x1 + 3)
-            for row in v.rows:
-                y = v.ry(row)
-                if y > v.height or y + row.h < 0:
-                    continue
-                for c in clips_between(row.track, f0, f1):
-                    if c.id in sel:
-                        a, b = v.px(c.start), v.px(c.end)
-                        if b - a > 5:
-                            p.setPen(wide)
-                            p.drawRect(QRectF(max(a, -8) + 1, y + 2, min(b, v.width + 8) - max(a, -8) - 3, row.h - 5))
-                        else:
-                            p.setPen(thin)
-                            p.drawRect(QRectF(a + 0.5, y + 1.5, max(b - a - 2, 1), row.h - 4))
-                for x in row.track.transitions:
-                    if x.id in sel:
-                        a, b, nh = v.px(x.start), v.px(x.end), name_height(row.h)
-                        p.setPen(wide)
-                        p.drawRect(QRectF(a, y + nh + 2, b - a - 1, row.h - nh - 5))
+            self._outlines(p, sel, x0, x1)
         self._paint_handles(p)
         ges = self.gesture
         if ges is not None and ges.started:
@@ -208,6 +188,32 @@ class TimelineCanvas(QWidget):
         if self._drop:
             self._paint_ghost(p)
 
+    def _outlines(self, p: QPainter, sel: frozenset[str], x0: int, x1: int) -> None:
+        """Frames around what is selected, drawn as filled edges in one call, which is much faster than strokes."""
+        v, edges = self.view, []
+
+        def frame(a: int, y: int, b: int, h: int) -> None:
+            n = 2 if b - a > 5 else 1
+            a, b = max(a, -8), min(b, v.width + 8)
+            edges.extend((QRect(a, y, b - a, n), QRect(a, y + h - n, b - a, n), QRect(a, y, n, h), QRect(b - n, y, n, h)))
+
+        f0, f1 = v.xf(x0 - 3), v.xf(x1 + 3)
+        for row in v.rows:
+            y = int(v.ry(row))
+            if y > v.height or y + row.h < 0:
+                continue
+            for c in clips_between(row.track, f0, f1):
+                if c.id in sel:
+                    a = v.px(c.start)
+                    frame(a, y + 1, max(v.px(c.end) - 1, a + 1), row.h - 3)
+            nh = name_height(row.h)
+            for t in row.track.transitions:
+                if t.id in sel:
+                    frame(v.px(t.start) - 1, y + 1 + nh, v.px(t.end), row.h - 3 - nh)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color("accent"))
+        p.drawRects(edges)
+
     def _sticky_names(self, p: QPainter, tl: Timeline, x0: int) -> None:
         """A clip that starts left of the view shows its name at the edge of the view."""
         if x0 > 300:
@@ -218,12 +224,12 @@ class TimelineCanvas(QWidget):
             for c in clips_between(row.track, f0, f0 + 1):
                 a, b = v.px(c.start), v.px(c.end)
                 nh = name_height(row.h)
-                if a < -30 and b > 60 and nh and c.kind != "subtitle":
-                    text = self.painter.elide(c.name or c.kind.capitalize(), min(b - 20, 260))
+                if a < 0 and b > 60 and nh and c.kind != "subtitle":
+                    text = self.painter.elide(shown_name(c), min(b - 20, 260))
                     y = v.ry(row) + 1
                     tw = self.painter.metrics.horizontalAdvance(text)
                     base = clip_color(c, row.track.kind) if c.enabled else color("raised")
-                    p.fillRect(QRectF(0, y + 1, tw + 14, nh - 1), base)
+                    p.fillRect(QRectF(0, y + 1, tw + (27 if a > -40 and c.link_id else 12), nh - 1), base)
                     p.setPen(color("text", 210))
                     m = self.painter.metrics
                     p.drawText(QPointF(6, y + (nh + m.ascent() - m.descent()) / 2), text)
@@ -382,7 +388,7 @@ class TimelineCanvas(QWidget):
             x = pos.x() - w - 12
         if y + h > self.height() - 4:
             y = pos.y() + RULER - h - 12
-        x, y = max(4, x), max(4, y)
+        x, y = max(4, min(x, self.width() - w - 4)), max(4, min(y, self.height() - h - 4))
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(color("line"), 1))
         p.setBrush(color("bg", 238))

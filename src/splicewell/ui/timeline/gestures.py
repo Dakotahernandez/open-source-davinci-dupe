@@ -94,6 +94,10 @@ class Gesture:
         """Exact frames moved since the press, also when the view scrolled meanwhile."""
         return self.view.xf(self.pos.x()) - self.f0
 
+    def tc(self, frame: int) -> str:
+        """A place on the timeline, as the ruler shows it."""
+        return format_tc(frame + self.canvas.start_offset(self.base), self.base.fps, self.base.drop_frame)
+
     def commit(self) -> bool:
         new = self.preview
         if new is None or new is self.base:
@@ -318,7 +322,7 @@ class MoveClips(Gesture):
         self.label = "Duplicate clip" if copy else ("Move and insert clip" if insert else "Move clip")
         found = self.preview.find_clip(self.hit.clip.id)
         moved = (found[1].start - self.hit.clip.start) if found and not copy else d
-        self.tip = [signed(moved, self.base), format_tc(self.hit.clip.start + moved, self.base.fps, self.base.drop_frame)]
+        self.tip = [signed(moved, self.base), self.tc(self.hit.clip.start + moved)]
         if copy:
             self.tip.append("Copy")
         elif insert:
@@ -520,7 +524,7 @@ class Slide(Gesture):
         if d != want:
             self.snap = None
         self.preview = ops.slide(self.base, self.clip.id, d, linked=self.session.linked_selection, source_len=self.session.project) if d else self.base
-        self.tip = [signed(d, self.base), format_tc(self.clip.start + d, self.base.fps, self.base.drop_frame)]
+        self.tip = [signed(d, self.base), self.tc(self.clip.start + d)]
         if d != want:
             self.tip.append("Limit reached")
 
@@ -709,7 +713,7 @@ class MarkerDrag(Gesture):
             self.tip = [f"Length {short_tc(new.duration, self.base)}"]
         else:
             new = replace(m, frame=max(0, m.frame + d))
-            self.tip = [format_tc(new.frame, self.base.fps, self.base.drop_frame)]
+            self.tip = [self.tc(new.frame)]
         if m.name:
             self.tip.append(m.name)
         self.preview = ops.update_marker(self.base, m.id, frame=new.frame, duration=new.duration)
@@ -740,7 +744,7 @@ class RangeDrag(Gesture):
             f = tl.out_point + self.snap_delta(self.df, [tl.out_point])
             f = max(f, (tl.in_point or 0) + 1)
             self.preview = replace(tl, out_point=f)
-        self.tip = [format_tc(f if self.which == "in" else f - 1, tl.fps, tl.drop_frame)]
+        self.tip = [self.tc(f if self.which == "in" else f - 1)]
         r = (self.preview.in_point or 0, self.preview.out_point if self.preview.out_point is not None else tl.duration)
         self.tip.append(f"Length {short_tc(max(0, r[1] - r[0]), tl)}")
 

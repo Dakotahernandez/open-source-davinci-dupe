@@ -10,17 +10,23 @@ import math
 import os
 from collections import OrderedDict
 from fractions import Fraction
+from functools import lru_cache
+from time import perf_counter
 
 import numpy as np
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
 
 from ...model.params import Animated, evaluate
 from ...model.types import Clip, MediaItem, Project, Timeline, Track, source_time
-from ..theme import TAGS, color
+from ..theme import TAGS
+from ..theme import color as theme_color
 from .view import Row, View, clips_between
 
+color = lru_cache(maxsize=512)(theme_color)  # these colours are only ever read
+
 TILE = 512
+BUDGET = 0.006  # seconds of new tiles in one repaint; the rest comes in the next ones
 NAME_H = 16
 KIND_COLOR = {"media": "clip_video", "title": "clip_title", "generator": "clip_generator", "adjustment": "clip_adjust",
               "compound": "clip_compound", "subtitle": "clip_subtitle"}
@@ -34,6 +40,13 @@ def gain_to_pos(db: float) -> float:
 
 def pos_to_gain(t: float) -> float:
     return -60.0 if t <= 0.0631 else min(GAIN_TOP, GAIN_TOP + 60 * math.log10(t))
+
+
+def fade_curve(shape: str, x):
+    """Gain of a sound fade at ``x``, 0..1, for a number or an array."""
+    if shape == "linear":
+        return x
+    return x * x * (3 - 2 * x) if shape == "s_curve" else np.sin(np.asarray(x) * (np.pi / 2))
 
 
 def name_height(h: int) -> int:
@@ -67,8 +80,7 @@ def line_value(y: float, track_kind: str, row_h: int) -> float:
 
 def clip_color(clip: Clip, track_kind: str) -> QColor:
     if clip.color_tag in TAGS:
-        c = QColor(TAGS[clip.color_tag])
-        return QColor.fromHsvF(max(c.hsvHueF(), 0.0), c.hsvSaturationF() * 0.75, c.valueF() * 0.62)
+        return _tag_color(clip.color_tag)
     if track_kind == "audio":
         return color("clip_audio")
     return color(KIND_COLOR.get(clip.kind, "clip_video"))
@@ -80,8 +92,43 @@ def speed_text(clip: Clip) -> str:
     return "" if clip.speed == 1 else ("Freeze" if clip.speed == 0 else f"{float(clip.speed) * 100:.4g}%")
 
 
+def shown_name(clip: Clip) -> str:
+    """Titles and subtitles show their words, other clips their name."""
+    words = clip.text if clip.kind == "subtitle" else ""
+    if clip.kind == "title" and clip.generator is not None:
+        v = clip.generator.params.get("text")
+        words = v if isinstance(v, str) else ""
+    return " ".join(words.split()) or clip.name or clip.kind.capitalize()
+
+
 def effect_count(clip: Clip) -> int:
     return len(clip.effects) + sum(len(n.effects) for n in clip.grade.nodes)
+
+
+_OFFLINE = QColor("#5c2f2b")
+_WAVE_BGRA = np.array([color("wave").blue(), color("wave").green(), color("wave").red(), 255], np.float32)
+
+
+@lru_cache(maxsize=256)
+def _darker(rgb: int, by: int) -> QColor:
+    return QColor(rgb).darker(by)
+
+
+@lru_cache(maxsize=256)
+def _lighter(rgb: int) -> QColor:
+    return QColor(rgb).lighter(135)
+
+
+@lru_cache(maxsize=256)
+def _grey(rgb: int) -> QColor:
+    g = QColor(rgb).lightness()
+    return QColor(g // 2 + 18, g // 2 + 19, g // 2 + 21)
+
+
+@lru_cache(maxsize=256)
+def _tag_color(name: str) -> QColor:
+    c = QColor(TAGS[name])
+    return QColor.fromHsvF(max(c.hsvHueF(), 0.0), c.hsvSaturationF() * 0.75, c.valueF() * 0.62)
 
 
 class OfflineWatch(QObject):
@@ -145,6 +192,12 @@ class ClipPainter(QObject):
         self._media: dict[str, MediaItem] = {}
         self._media_src = None
         self._tiles: OrderedDict[tuple, tuple[tuple, set[str], QPixmap]] = OrderedDict()
+        self._older: dict[str, tuple[Track, float, int]] = {}  # track id -> track, zoom and height last drawn in full
+        self._deadline = 0.0
+        self._more = QTimer(self)
+        self._more.setSingleShot(True)
+        self._more.setInterval(1)
+        self._more.timeout.connect(self.updated)
         self._stale: set[str] = set()  # paths with news since the tiles were drawn
         self._elided: dict[tuple[str, int], str] = {}
         self.font = QFont()
@@ -180,50 +233,91 @@ class ClipPainter(QObject):
         self._tiles.clear()
 
     # ---- tiles
-    def draw_row(self, p: QPainter, row: Row, dpr: float, x0: int = 0, x1: int | None = None) -> None:
-        """Draw the part of a row between view x ``x0`` and ``x1``."""
-        v = self.view
+    def begin(self, budget: float | None = BUDGET) -> None:
+        """Start a repaint. New tiles stop when ``budget`` seconds are used; None draws everything."""
+        self._deadline = perf_counter() + budget if budget is not None else float("inf")
         if self._stale:
             for key in [k for k, t in self._tiles.items() if t[1] & self._stale]:
-                del self._tiles[key]
+                sig, want, pm, _old = self._tiles[key]
+                self._tiles[key] = (sig, want, pm, True)
             self._stale.clear()
+
+    def draw_row(self, p: QPainter, row: Row, dpr: float, x0: int = 0, x1: int | None = None) -> None:
+        """Draw the part of a row between view x ``x0`` and ``x1``."""
+        v, t = self.view, row.track
         x1 = v.width if x1 is None else x1
         y = int(v.ry(row))
         sx = int(v.x)
+        whole = True
         for i in range((x0 + sx) // TILE, (x1 + sx - 1) // TILE + 1):
-            pm = self._tile(row, i, dpr)
-            if pm is not None:
-                p.drawPixmap(i * TILE - sx, y, pm)
+            f0, f1 = i * TILE / v.ppf, (i + 1) * TILE / v.ppf
+            clips = clips_between(t, f0 - 1 / v.ppf, f1 + 1 / v.ppf)
+            if not clips:
+                continue
+            trans = tuple(x for x in t.transitions if x.end >= f0 and x.start <= f1)
+            gone = tuple(self.is_offline(c) for c in clips) if self.offline.missing or not self._media else ()
+            sig = (clips, trans, gone, tuple(self._media.get(c.media_id) for c in clips))
+            key = (t.id, i, v.ppf, row.h, dpr)
+            hit = self._tiles.get(key)
+            if hit is not None and _same(hit[0], sig) and not hit[3]:
+                self._tiles.move_to_end(key)
+                p.drawPixmap(i * TILE - sx, y, hit[2])
+            elif perf_counter() < self._deadline:
+                p.drawPixmap(i * TILE - sx, y, self._tile(key, sig, row, i, dpr))
+            else:  # out of time: something close now, the real thing in the next repaint
+                whole = False
+                self._more.start()
+                if hit is not None and _same(hit[0], sig):
+                    p.drawPixmap(i * TILE - sx, y, hit[2])
+                else:
+                    self._rough(p, row, clips, QRect(i * TILE - sx, y, TILE, row.h), dpr)
+        if whole and x1 - x0 >= v.width:
+            self._older[t.id] = (t, v.ppf, row.h)
 
-    def _tile(self, row: Row, i: int, dpr: float) -> QPixmap | None:
-        v, t = self.view, row.track
-        f0, f1 = i * TILE / v.ppf, (i + 1) * TILE / v.ppf
-        clips = clips_between(t, f0 - 1 / v.ppf, f1 + 1 / v.ppf)
-        if not clips:
-            return None
-        trans = tuple(x for x in t.transitions if x.end >= f0 and x.start <= f1)
-        gone = tuple(self.is_offline(c) for c in clips) if self.offline.missing or not self._media else ()
-        sig = (clips, trans, gone, tuple(self._media.get(c.media_id) for c in clips))
-        key = (t.id, i, v.ppf, row.h, dpr)
-        hit = self._tiles.get(key)
-        if hit is not None and _same(hit[0], sig):
-            self._tiles.move_to_end(key)
-            return hit[2]
+    def _rough(self, p: QPainter, row: Row, clips, area: QRect, dpr: float) -> None:
+        """Plain blocks where the clips are, with the pictures of the last zoom stretched over them."""
+        v, sx = self.view, int(self.view.x)
+        area = area.intersected(QRect(0, area.y(), v.width, area.height()))
+        for c in clips:
+            a, b = max(round(c.start * v.ppf) - sx, area.left()), min(round(c.end * v.ppf) - sx - 1, area.right() + 1)
+            base = clip_color(c, row.track.kind)
+            p.fillRect(QRect(a, area.y() + 1, max(b - a, 1), row.h - 3), base)
+        track, ppf, h = self._older.get(row.track.id, (None, 0, 0))
+        if track is not row.track or h != row.h or ppf == v.ppf:
+            return
+        k = v.ppf / ppf
+        i0, i1 = int((area.left() + sx) / k) // TILE, int((area.right() + sx) / k) // TILE
+        if i1 - i0 > 6:
+            return
+        p.save()
+        p.setClipRect(area)
+        for i in range(i0, i1 + 1):
+            hit = self._tiles.get((track.id, i, ppf, h, dpr))
+            if hit is not None:
+                p.drawPixmap(QRectF(i * TILE * k - sx, area.y(), TILE * k, h), hit[2], QRectF(hit[2].rect()))
+        p.restore()
+
+    def _tile(self, key: tuple, sig: tuple, row: Row, i: int, dpr: float) -> QPixmap:
         pm = QPixmap(math.ceil(TILE * dpr), math.ceil(row.h * dpr))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         want: set[str] = set()
         q = QPainter(pm)
-        q.setFont(self.font)
         ox = i * TILE
-        for c in clips:
-            self._clip(q, c, t, row.h, ox, want)
-        for x in trans:
+        clips, t = sig[0], row.track
+        self._waves = None
+        spans = [(c, *self._block(q, c, t, row.h, ox, want)) for c in clips]
+        if self._waves is not None:
+            self._draw_waves(q, row.h)
+        for c, x0, w in spans:
+            if w >= 6:
+                self._front(q, c, t, row.h, x0, w)
+        for x in sig[1]:
             self._transition(q, x, row.h, ox)
         q.end()
-        self._tiles[key] = (sig, want, pm)
+        self._tiles[key] = (sig, want, pm, False)
         self._tiles.move_to_end(key)
-        while len(self._tiles) > 400:
+        while len(self._tiles) > 500:
             self._tiles.popitem(last=False)
         return pm
 
@@ -238,48 +332,49 @@ class ClipPainter(QObject):
         return out
 
     # ---- one clip
-    def _clip(self, p: QPainter, c: Clip, t: Track, h: int, ox: int, want: set[str]) -> None:
+    def _block(self, p: QPainter, c: Clip, t: Track, h: int, ox: int, want: set[str]) -> tuple[int, int]:
+        """The clip's colour, pictures and samples. Returns its place in the tile: (x, width)."""
         ppf = self.view.ppf
         x0, x1 = round(c.start * ppf) - ox, round(c.end * ppf) - ox
         w = max(x1 - x0 - 1, 1)  # one pixel of gap shows the cut
         vx0, vx1 = max(x0, -4), min(x0 + w, TILE + 4)
         if vx1 <= vx0:
-            return
+            return x0, 0
         base = clip_color(c, t.kind)
         offline = self.is_offline(c)
         if offline:
-            base = QColor("#5c2f2b")
+            base = _OFFLINE
         if not c.enabled:
-            g = base.lightness()
-            base = QColor(g // 2 + 18, g // 2 + 19, g // 2 + 21)
-        top, bottom = 1, h - 2
+            base = _grey(base.rgb())
         nh = name_height(h)
-        full = QRect(vx0, top, vx1 - vx0, bottom - top)
-        p.fillRect(full, base)
-        body = QRect(vx0, top + nh, vx1 - vx0, bottom - top - nh)
-        if w >= 6:
-            if t.kind == "audio":
-                p.fillRect(body, base.darker(150))
-                if not offline:
-                    self._wave(p, c, x0, body, want)
-            elif c.kind == "subtitle":
-                pass
-            elif nh or h >= 34:
-                p.fillRect(body, base.darker(130))
-                if c.kind == "media" and not offline:
-                    self._film(p, c, x0, body, want)
-        if offline and w >= 6:
-            p.fillRect(body, self.hatch_bad)
+        p.fillRect(QRect(vx0, 1, vx1 - vx0, h - 3), base)
+        if w >= 4 and c.kind != "subtitle" and (nh or h >= 34 or t.kind == "audio"):
+            body = QRect(vx0, 1 + nh, vx1 - vx0, h - 3 - nh)
+            p.fillRect(body, _darker(base.rgb(), 150 if t.kind == "audio" else 130))
+            if offline:
+                p.fillRect(body, self.hatch_bad)
+            elif t.kind == "audio":
+                self._wave(p, c, x0, body, want)
+            elif c.kind == "media" and w >= 12:
+                self._film(p, c, x0, body, want)
+        # a light top edge, so neighbours read as separate pieces
+        p.fillRect(QRect(vx0, 1, vx1 - vx0, 1), _lighter(base.rgb()))
+        return x0, w
+
+    def _front(self, p: QPainter, c: Clip, t: Track, h: int, x0: int, w: int) -> None:
+        """What lies over the pictures: fades, the level line, the name."""
+        vx0, vx1 = max(x0, -4), min(x0 + w, TILE + 4)
         if not c.enabled:
-            p.fillRect(full, color("bg", 120))
-        if w >= 6:
-            self._fades(p, c, t.kind, x0, w, top, bottom, h)
-            if nh:
-                self._line(p, c, t.kind, x0, w, h, vx0, vx1)
-        # light top edge and dark right edge, so neighbours read as separate pieces
-        p.fillRect(QRect(vx0, top, vx1 - vx0, 1), base.lighter(135))
+            p.fillRect(QRect(vx0, 2, vx1 - vx0, h - 4), color("bg", 120))
+        self._fades(p, c, t.kind, x0, w, 1, h - 2, h)
+        if name_height(h) and w >= 14:
+            self._line(p, c, t.kind, x0, w, h, vx0, vx1)
+        for m in c.markers:
+            x = x0 + m.frame * self.view.ppf
+            if vx0 - 4 < x < vx1 + 4:
+                p.fillRect(QRectF(x - 1, 1, 3, 7), color(m.color))
         if w >= 26:
-            self._labels(p, c, t, x0, w, top, h, offline)
+            self._labels(p, c, t, x0, w, 1, h, self.is_offline(c))
 
     def _labels(self, p: QPainter, c: Clip, t: Track, x0: int, w: int, top: int, h: int, offline: bool) -> None:
         nh = name_height(h) or min(NAME_H, h - 4)
@@ -307,7 +402,7 @@ class ClipPainter(QObject):
             _link_glyph(p, text_x, top + nh / 2, color("text", 150))
             text_x += 13
         p.setFont(self.font)
-        text = c.text.replace("\n", " ") if c.kind == "subtitle" and c.text else (c.name or c.kind.capitalize())
+        text = shown_name(c)
         if offline:
             text = f"Missing: {text}"
         room = right - text_x
@@ -390,27 +485,35 @@ class ClipPainter(QObject):
             data = data[::-1]
         g = c.audio.gain_db
         if isinstance(g, Animated):
-            db = np.array([evaluate(g, x) for x in f[:: 4]], np.float32)
-            gain = np.interp(np.arange(cols), np.arange(0, cols, 4), 10 ** (db / 20))
-        else:
-            gain = np.full(cols, 10 ** (float(g) / 20), np.float32)
+            db = np.array([evaluate(g, x) for x in f[::4]], np.float32)
+            data = data * np.interp(np.arange(cols), np.arange(0, cols, 4), 10 ** (db / 20))[:, None]
+        elif g != 0:
+            data = data * 10 ** (float(g) / 20)
         if c.audio.fade_in:
-            gain = gain * np.clip(f / c.audio.fade_in, 0, 1)
+            data = data * fade_curve(c.audio.fade_shape, np.clip(f / c.audio.fade_in, 0, 1))[:, None]
         if c.audio.fade_out:
-            gain = gain * np.clip((c.duration - f) / c.audio.fade_out, 0, 1)
-        data = np.clip(data * gain[:, None], -1, 1)
-        h = body.height()
+            data = data * fade_curve(c.audio.fade_shape, np.clip((c.duration - f) / c.audio.fade_out, 0, 1))[:, None]
+        data = np.minimum(np.maximum(data, -1), 1)
+        if self._waves is None:
+            self._waves = np.zeros((TILE + 8, 2), np.float32), np.zeros(TILE + 8, np.float32)
+        self._waves[0][left + 4 : left + 4 + cols] = data
+        self._waves[1][left + 4 : left + 4 + cols] = 0.9 if c.enabled else 0.45
+
+    def _draw_waves(self, p: QPainter, row_h: int) -> None:
+        """All waveforms of a tile in one picture: each column is a bar from the lowest to the highest sample."""
+        data, alpha = self._waves
+        top = 1 + name_height(row_h)
+        h = row_h - 2 - top
         mid = h / 2
-        # Coverage of each pixel by the bar from max to min: smooth edges with no path to fill.
+        # How much of each pixel the bar covers gives smooth edges with no path to fill.
         hi, lo = mid - data[:, 1] * (mid - 1) - 0.5, mid - data[:, 0] * (mid - 1) + 0.5
         yy = np.arange(h, dtype=np.float32)[:, None]
-        cover = np.clip(np.minimum(yy + 1, lo) - np.maximum(yy, hi), 0, 1)
-        col = color("wave")
-        a = cover * (0.45 if not c.enabled else 0.9)
-        px = np.empty((h, cols, 4), np.uint8)
-        px[..., 0], px[..., 1], px[..., 2], px[..., 3] = a * col.blue(), a * col.green(), a * col.red(), a * 255
-        img = QImage(px.data, cols, h, cols * 4, QImage.Format.Format_ARGB32_Premultiplied)
-        p.drawImage(QPointF(left, body.top()), img)
+        cover = np.minimum(yy + 1, lo)
+        cover -= np.maximum(yy, hi)
+        a = np.minimum(np.maximum(cover, 0, out=cover), 1, out=cover) * alpha
+        px = (a[..., None] * _WAVE_BGRA).astype(np.uint8)
+        img = QImage(px.data, px.shape[1], h, px.shape[1] * 4, QImage.Format.Format_ARGB32_Premultiplied)
+        p.drawImage(QPointF(-4, top), img)
 
     def _fades(self, p: QPainter, c: Clip, kind: str, x0: int, w: int, top: int, bottom: int, h: int) -> None:
         fi, fo = (c.audio.fade_in, c.audio.fade_out) if kind == "audio" else (c.fade_in, c.fade_out)
@@ -426,9 +529,11 @@ class ClipPainter(QObject):
             fx = x + d * min(n * ppf, w)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(color("bg", 150))
-            p.drawPolygon(QPolygonF([QPointF(x, t), QPointF(fx, t), QPointF(x, bottom)]))
+            shape = c.audio.fade_shape if kind == "audio" else "linear"
+            curve = [QPointF(x + (fx - x) * k / 16, bottom + (t - bottom) * fade_curve(shape, k / 16)) for k in range(17)]
+            p.drawPolygon(QPolygonF([*curve, QPointF(x, t)]))
             p.setPen(QPen(color("text", 200), 1.2))
-            p.drawLine(QPointF(x, bottom), QPointF(fx, t))
+            p.drawPolyline(QPolygonF(curve))
         p.restore()
 
     def _line(self, p: QPainter, c: Clip, kind: str, x0: int, w: int, h: int, vx0: int, vx1: int, strong: bool = False) -> None:
