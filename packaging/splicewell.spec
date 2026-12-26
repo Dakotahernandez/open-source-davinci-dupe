@@ -60,7 +60,7 @@ a = Analysis(  # noqa: F821
     ],
     hiddenimports=hidden,
     excludes=[
-        "tkinter", "pytest", "_pytest", "PIL", "matplotlib", "IPython", "setuptools", "pip", "numpy.f2py", "pydoc_data",
+        "tkinter", "pytest", "_pytest", "PIL", "matplotlib", "IPython", "setuptools", "pip", "pydoc_data",
         "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtQuickControls2", "PySide6.QtSql",
         "PySide6.QtTest", "PySide6.QtDesigner", "PySide6.QtHelp", "PySide6.QtUiTools", "PySide6.QtXml",
     ],
@@ -71,7 +71,8 @@ UNUSED = re.compile(
     r"(Qt6?(Qml|Quick|VirtualKeyboard|Pdf|Sql|Test|Designer|Help|ShaderTools|LabsStyleKit)\w*[.\-_]"
     r"|Qt(Qml|Quick|VirtualKeyboard|Pdf)\w*\.framework"
     r"|opengl32sw\.dll|/(qmltooling|sqldrivers|designer|vectorimageformats)/|virtualkeyboard|qpdf"
-    r"|PySide6/(Qt/)?translations/|PySide6/(Qt/)?qml/|(egldeviceintegrations|qeglfs))", re.I)
+    r"|PySide6/(Qt/)?translations/|PySide6/(Qt/)?qml/|(egldeviceintegrations|qeglfs)"
+    r"|platformthemes/libqgtk3|^lib(gtk-3|gdk|atk|atspi|pango|cairo|epoxy|thai|datrie))", re.I)
 a.binaries = [x for x in a.binaries if not UNUSED.search(x[0].replace("\\", "/"))]
 a.datas = [x for x in a.datas if not UNUSED.search(x[0].replace("\\", "/"))]
 
