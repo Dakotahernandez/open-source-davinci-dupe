@@ -72,10 +72,10 @@ fn effect(uv: vec2f, px: vec2i) -> vec4f {
 
 
 def test_textures_are_reused():
-    dev = gpu_runner().rec.dev
+    rec = gpu_runner().rec
     d = registry.get("color.exposure")
     run(d, {"stops": 1}, test_image())
-    made = dev.stats["textures"]
+    made = rec.stats["textures"]
     for _ in range(5):
         run(d, {"stops": 1}, test_image())
-    assert dev.stats["textures"] == made
+    assert rec.stats["textures"] == made

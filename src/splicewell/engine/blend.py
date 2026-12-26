@@ -36,6 +36,9 @@ BLEND_MODES: tuple[tuple[str, str, str], ...] = (
 )
 BLEND_INDEX = {m[0]: i for i, m in enumerate(BLEND_MODES)}
 _EPS = 1e-4
+# Burn and dodge jump from black to white at pure white and black. Values this close count as pure, so
+# rounding never shows as speckles.
+_SLACK = 1 / 512
 
 
 def _01(x):
@@ -44,12 +47,12 @@ def _01(x):
 
 def _burn(d, s):
     d, s = _01(d), _01(s)
-    return np.where(d >= 1, 1, 1 - np.minimum(1, (1 - d) / np.maximum(s, _EPS)))
+    return 1 - np.minimum(1, np.maximum(1 - d - _SLACK, 0) / np.maximum(s, _EPS))
 
 
 def _dodge(d, s):
     d, s = _01(d), _01(s)
-    return np.where(d <= 0, 0, np.minimum(1, d / np.maximum(1 - s, _EPS)))
+    return np.minimum(1, np.maximum(d - _SLACK, 0) / np.maximum(1 - s, _EPS))
 
 
 def _hard(d, s):
@@ -112,11 +115,11 @@ const B_EPS = 1e-4;
 fn b01(x: vec3f) -> vec3f { return clamp(x, vec3f(0.0), vec3f(1.0)); }
 fn b_burn(d0: vec3f, s0: vec3f) -> vec3f {
   let d = b01(d0); let s = b01(s0);
-  return select(1.0 - min(vec3f(1.0), (1.0 - d) / max(s, vec3f(B_EPS))), vec3f(1.0), d >= vec3f(1.0));
+  return 1.0 - min(vec3f(1.0), max(1.0 - d - 1.0 / 512.0, vec3f(0.0)) / max(s, vec3f(B_EPS)));
 }
 fn b_dodge(d0: vec3f, s0: vec3f) -> vec3f {
   let d = b01(d0); let s = b01(s0);
-  return select(min(vec3f(1.0), d / max(1.0 - s, vec3f(B_EPS))), vec3f(0.0), d <= vec3f(0.0));
+  return min(vec3f(1.0), max(d - 1.0 / 512.0, vec3f(0.0)) / max(1.0 - s, vec3f(B_EPS)));
 }
 fn b_hard(d: vec3f, s: vec3f) -> vec3f { return select(1.0 - 2.0 * (1.0 - d) * (1.0 - s), 2.0 * d * s, s <= vec3f(0.5)); }
 fn b_soft(d0: vec3f, s0: vec3f) -> vec3f {

@@ -10,7 +10,8 @@ from collections.abc import Callable
 
 from ..audio.mixer import AudioSource, Mixer
 from ..config import Settings
-from ..engine.cpu import CpuRenderer, Renderer
+from ..engine.cpu import Renderer
+from ..engine.select import make_renderer
 from ..media.reader import MediaSource
 from ..media.thumbs import ThumbService
 from ..media.waves import WaveService
@@ -30,7 +31,7 @@ class Services:
         self.waves = WaveService()
         self.audio = AudioSource()
         self.mixer = Mixer(self.audio)
-        self.renderer: Renderer = CpuRenderer(self.media)
+        self.renderer: Renderer = make_renderer(self.media, self.settings["playback.gpu_adapter"])
         self.player = None  # playback.controller.PlaybackController, after attach
         self.source_player = None  # the source viewer's own player
         self.source_focused = False  # playback commands reach the source viewer while this is on
@@ -63,7 +64,7 @@ class Services:
 
     def close(self) -> None:
         self.jobs.close()
-        for part in (self.player, self.thumbs, self.waves, self.media):
+        for part in (self.player, self.renderer, self.thumbs, self.waves, self.media):
             try:
                 if part is not None:
                     part.close()

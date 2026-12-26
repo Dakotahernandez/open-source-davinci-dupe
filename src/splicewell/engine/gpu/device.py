@@ -40,6 +40,10 @@ class GpuUnavailable(RuntimeError):
     """No usable adapter, or the device stopped working."""
 
 
+class TooLarge(ValueError):
+    """The picture does not fit in a texture."""
+
+
 class ShaderError(ValueError):
     """A WGSL mistake, worded with the effect and the line in its own code."""
 
@@ -88,7 +92,7 @@ class Tex:
 class Device:
     """One wgpu device. Safe to share between threads; each thread records with its own Recorder."""
 
-    def __init__(self, adapter=None, pool_bytes: int = 0):
+    def __init__(self, adapter=None):
         try:
             import wgpu
         except Exception as e:  # a missing or broken native library must not stop the app
@@ -121,57 +125,11 @@ class Device:
         self._lock = threading.Lock()
         self._pipelines: dict[tuple, tuple] = {}
         self._layouts: dict[tuple, object] = {}
-        self._pools: dict[tuple, deque] = {}
-        self._made: OrderedDict[tuple, int] = OrderedDict()  # textures created for each pool key
         self._tables: OrderedDict[bytes, object] = OrderedDict()
         self._table_bytes = 0
         self._chunks: deque = deque()
         self._staging: dict[int, deque] = {}
-        self.pool_bytes = pool_bytes or 1536 * 1024 * 1024  # idle textures kept, at most
-        self.stats = {"pipelines": 0, "textures": 0, "reused": 0, "passes": 0}
-
-    # ---- textures
-
-    def texture(self, w: int, h: int, format: str = WORK, mips: int = 1) -> Tex:
-        w, h = int(w), int(h)
-        if w < 1 or h < 1 or max(w, h) > self.max_size:
-            raise ValueError(f"A {w} x {h} picture is outside what this graphics card can hold ({self.max_size} pixels).")
-        key = (w, h, format, mips)
-        pool = self._pools.get(key)
-        if pool is None:
-            pool = self._pools.setdefault(key, deque())
-        try:
-            raw, view = pool.pop()
-            self.stats["reused"] += 1
-        except IndexError:
-            self.trim()
-            u = self.wgpu.TextureUsage
-            usage = u.TEXTURE_BINDING | u.COPY_DST | u.COPY_SRC
-            if format not in ("rgba16unorm", "rgba16uint", "rgba8uint"):
-                usage |= u.RENDER_ATTACHMENT
-            raw = self.raw.create_texture(size=(w, h, 1), format=format, usage=usage, mip_level_count=mips)
-            view = raw.create_view()
-            self.stats["textures"] += 1
-        return Tex(raw, view, w, h, format, pool)
-
-    def idle_bytes(self) -> int:
-        return sum(len(p) * k[0] * k[1] * BYTES[k[2]] for k, p in list(self._pools.items()))
-
-    def trim(self, limit: int | None = None) -> None:
-        """Free idle textures until no more than ``limit`` bytes of them are kept."""
-        limit = self.pool_bytes if limit is None else limit
-        total = self.idle_bytes()
-        if total <= limit:
-            return
-        for key, pool in list(self._pools.items()):  # oldest sizes first
-            while pool and total > limit:
-                try:
-                    pool.popleft()
-                except IndexError:
-                    break
-                total -= key[0] * key[1] * BYTES[key[2]]
-            if total <= limit:
-                return
+        self.stats = {"pipelines": 0, "passes": 0}
 
     # ---- buffers
 
@@ -270,7 +228,7 @@ class Device:
 
     def close(self) -> None:
         self.lost = True
-        for d in (self._pipelines, self._layouts, self._pools, self._tables, self._staging):
+        for d in (self._pipelines, self._layouts, self._tables, self._staging):
             d.clear()
         self._chunks.clear()
         try:
@@ -282,12 +240,60 @@ class Device:
 class Recorder:
     """Collects passes into one command buffer. Used by one thread at a time."""
 
-    def __init__(self, dev: Device):
+    def __init__(self, dev: Device, pool_bytes: int = 1024 * 1024 * 1024):
         self.dev = dev
+        self.pool_bytes = pool_bytes  # idle textures kept, at most
+        self.stats = {"textures": 0, "reused": 0}
+        self._pools: dict[tuple, deque] = {}
         self._enc = None
         self._chunk = None
         self._bytes = bytearray()
         self.blank = self.upload(np.zeros((1, 1, 4), np.uint8))
+
+    # ---- textures
+
+    def texture(self, w: int, h: int, format: str = WORK) -> Tex:
+        """A texture with undefined contents, from the pool when one fits.
+
+        The pool belongs to the recorder and not to the device: a texture may be handed on while
+        commands that use it wait to be sent, which is only in order within one recorder.
+        """
+        w, h = int(w), int(h)
+        if w < 1 or h < 1 or max(w, h) > self.dev.max_size:
+            raise TooLarge(f"A {w} x {h} picture is outside what this graphics card can hold ({self.dev.max_size} pixels).")
+        key = (w, h, format)
+        pool = self._pools.get(key)
+        if pool is None:
+            pool = self._pools[key] = deque()
+        try:
+            raw, view = pool.pop()
+            self.stats["reused"] += 1
+        except IndexError:
+            self.trim()
+            u = self.dev.wgpu.TextureUsage
+            usage = u.TEXTURE_BINDING | u.COPY_DST | u.COPY_SRC
+            if format not in ("rgba16unorm", "rgba32float"):
+                usage |= u.RENDER_ATTACHMENT
+            raw = self.dev.raw.create_texture(size=(w, h, 1), format=format, usage=usage)
+            view = raw.create_view()
+            self.stats["textures"] += 1
+        return Tex(raw, view, w, h, format, pool)
+
+    def idle_bytes(self) -> int:
+        return sum(len(p) * k[0] * k[1] * BYTES[k[2]] for k, p in list(self._pools.items()))
+
+    def trim(self, limit: int | None = None) -> None:
+        """Free idle textures until no more than ``limit`` bytes of them are kept."""
+        limit = self.pool_bytes if limit is None else limit
+        total = self.idle_bytes()
+        for key, pool in list(self._pools.items()):  # oldest sizes first
+            while pool and total > limit:
+                pool.popleft()
+                total -= key[0] * key[1] * BYTES[key[2]]
+            if not pool and limit == 0:
+                self._pools.pop(key, None)
+
+    # ---- drawing
 
     def _encoder(self):
         if self._enc is None:
@@ -328,6 +334,12 @@ class Recorder:
         dev.stats["passes"] += 1
         return out
 
+    def clear(self, out: Tex, color) -> Tex:
+        rp = self._encoder().begin_render_pass(color_attachments=[
+            {"view": out.view, "load_op": "clear", "store_op": "store", "clear_value": tuple(float(c) for c in color)}])
+        rp.end()
+        return out
+
     def upload(self, arr: np.ndarray, format: str = "") -> Tex:
         """Copy a picture to a new texture, in the format that fits its type."""
         h, w = arr.shape[:2]
@@ -336,7 +348,7 @@ class Recorder:
         # Queue writes happen before anything recorded but not sent, and the texture may be a
         # recycled one that those commands still use, so send them first.
         self.flush()
-        t = self.dev.texture(w, h, format)
+        t = self.texture(w, h, format)
         arr = np.ascontiguousarray(arr)
         self.dev.queue.write_texture({"texture": t.raw}, arr, {"bytes_per_row": w * BYTES[format], "rows_per_image": h}, (w, h, 1))
         return t
@@ -354,6 +366,11 @@ class Recorder:
         self.dev.queue.submit([enc.finish()])
         if chunk is not None:
             self.dev.give_chunk(chunk)
+
+    def wait(self) -> None:
+        """Send everything and wait until the graphics card has finished it."""
+        self.flush()
+        self.dev.queue.on_submitted_work_done_sync()
 
     def abandon(self) -> None:
         """Forget what was recorded, after an error."""

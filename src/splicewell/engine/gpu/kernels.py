@@ -134,7 +134,7 @@ class EffectRunner:
         for i, ps in enumerate(passes):
             last = i == len(passes) - 1
             k = 1.0 if last else ps.scale
-            out = dev.texture(max(1, round(w * k)), max(1, round(h * k)), self.work)
+            out = rec.texture(max(1, round(w * k)), max(1, round(h * k)), self.work)
             head = CTX.pack(w, h, cur.w, cur.h, out.w, out.h, ctx.scale, ctx.time, ctx.frame, ctx.progress, ctx.duration, float(ctx.fps),
                             float(ctx.seed & 0xFFFFFF), ctx.timeline_frame, i, 0.0)
             f32ok = "float32-filterable" in dev.features

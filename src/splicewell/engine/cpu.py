@@ -276,6 +276,9 @@ class CpuRenderer:
             extra={"start_timecode": plan.start_timecode, "drop_frame": plan.drop_frame},
         )
 
+    def close(self) -> None:
+        """Nothing is held open. The GPU renderer has more to do here."""
+
     def layer_context(self, plan: FramePlan, l: LayerPlan, sw: int, sh: int, w: int, h: int) -> RenderContext:
         """What a layer's effects are told: they run on the source picture at its own size, before it is placed."""
         ctx = self.context(plan, l, sw, sh)
@@ -352,7 +355,9 @@ class CpuRenderer:
         if p.is_identity and p.is_whole:
             return adjust(canvas, img, l.opacity, l.blend)
         cover = resample(np.ones((h, w, 4), np.float32), p, w, h)[..., 3:4]
-        return adjust(canvas, resample(img, p, w, h), cover * l.opacity, l.blend)
+        img = resample(img, p, w, h)
+        img[..., 3:] = np.where(cover > 1e-6, img[..., 3:] / np.maximum(cover, 1e-6), 0)  # the edge is in ``cover``
+        return adjust(canvas, img, cover * l.opacity, l.blend)
 
     def _transition(self, plan: FramePlan, item: TransitionPlan, w: int, h: int, canvas: np.ndarray) -> np.ndarray:
         blank = np.zeros((h, w, 4), np.float32)
