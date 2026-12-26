@@ -732,15 +732,7 @@ class NodesPanel(QWidget):
 
     # ---- moving between clips
     def neighbour(self, way: int):
-        """The next clip with a picture on this clip's track, or on any track when nothing is being graded."""
-        tl, here = self.session.timeline, self.target.clip
-        if tl is None:
-            return None
-        tracks = [t for t in tl.video_tracks() if here is None or any(c.id == here.id for c in t.clips)]
-        at = here.start if here else self.session.playhead
-        clips = sorted((c for t in tracks for c in t.clips), key=lambda c: c.start)
-        near = [c for c in clips if (c.start > at if way > 0 else c.start < at)]
-        return (near[0] if way > 0 else near[-1]) if near else None
+        return self.target.neighbour(way)
 
     def step_clip(self, way: int) -> None:
         c = self.neighbour(way)
@@ -757,7 +749,7 @@ class NodesPanel(QWidget):
             b.setEnabled(self.neighbour(way) is not None)
         text = "" if t.level == "timeline" or clip is None else clip.name
         if t.active and not t.grade.enabled:
-            text = "Bypassed" + (f": {text}" if text else "")
+            text = "Off" + (f": {text}" if text else "")
         w = max(20, self.name.width())
         self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideMiddle, w))
         self.name.setToolTip(text)

@@ -355,7 +355,7 @@ class BinTree(DropMixin, QTreeWidget):
             it.setBackground(0, Qt.transparent)
         place = self.place_at(pos) if pos is not None else None
         if place in self.items:
-            self.items[place].setBackground(0, color("accent_dim"))
+            self.items[place].setBackground(0, color("active"))
 
     def startDrag(self, actions) -> None:
         key = self.place()

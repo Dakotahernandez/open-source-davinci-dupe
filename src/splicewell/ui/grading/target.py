@@ -138,6 +138,17 @@ class GradeTarget(QObject):
         """The clip being graded, or None at timeline level or when nothing here has a picture."""
         return self._look()[0]
 
+    def neighbour(self, way: int) -> Clip | None:
+        """The next clip with a picture on this clip's track, or on any track when nothing is being graded."""
+        tl, here = self.session.timeline, self.clip
+        if tl is None:
+            return None
+        tracks = [t for t in tl.video_tracks() if here is None or any(c.id == here.id for c in t.clips)]
+        at = here.start if here else self.session.playhead
+        clips = sorted((c for t in tracks for c in t.clips), key=lambda c: c.start)
+        near = [c for c in clips if (c.start > at if way > 0 else c.start < at)]
+        return (near[0] if way > 0 else near[-1]) if near else None
+
     @property
     def active(self) -> bool:
         return self.session.timeline is not None and (self.level == "timeline" or self.clip is not None)
@@ -455,10 +466,10 @@ class GradeTarget(QObject):
         return lambda: run_grade(base, grade_plan(replace(grade, enabled=True), frame), ctx)
 
 
-def base_picture(source, project, timeline_id: str, clip: Clip | None, frame: int):
-    """The picture the grade starts from, ``BASE_WIDTH`` wide, and the context to run a grade on it."""
+def base_picture(source, project, timeline_id: str, clip: Clip | None, frame: int, width: int = BASE_WIDTH):
+    """The picture the grade starts from, ``width`` pixels wide, and the context to run a grade on it."""
     tl = project.timeline(timeline_id)
-    w = BASE_WIDTH
+    w = width
     renderer = CpuRenderer(source)
     if clip is None or clip.kind == "adjustment":
         plan = plan_frame(project, timeline_id, frame, use_proxies=True)

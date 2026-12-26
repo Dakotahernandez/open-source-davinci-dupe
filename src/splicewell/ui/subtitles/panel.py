@@ -154,7 +154,7 @@ class CueDelegate(QStyledItemDelegate):
         c: Clip = index.data(Qt.UserRole)
         chosen, now = bool(opt.state & QStyle.State_Selected), index.row() == self.view.now
         q.save()
-        q.fillRect(opt.rect, color("accent_dim") if chosen else color("raised") if now else color("panel"))
+        q.fillRect(opt.rect, color("active") if chosen else color("raised") if now else color("panel"))
         if now and index.column() == 0:  # the one on screen
             q.fillRect(QRect(opt.rect.x(), opt.rect.y() + 1, 3, opt.rect.height() - 2), color("playhead"))
         q.setPen(color("line_soft"))

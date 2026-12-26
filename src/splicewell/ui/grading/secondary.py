@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from ..icons import icon
 from ..theme import color
 from ..widgets import KeyNav
+from .auto import auto_for
 from .bits import KeyList, tool_button
 from .fields import FieldGrid
 from .matteview import MODES, view_for
@@ -539,7 +540,29 @@ class Shapes(QWidget):
         pair.addWidget(self.y, 1)
         last.addWidget(self.strength, 1)
         last.addWidget(self.invert, 1)
+        self.auto = auto_for(target)
+        self.track = QPushButton("Track")
+        self.track.setToolTip("Make this shape follow what it covers now")
+        m = QMenu(self.track)
+        for way, text in (("forward", "Forwards from here"), ("back", "Backwards from here"), ("both", "Both ways")):
+            m.addAction(text, lambda way=way: self.auto.track(way))
+        m.addSeparator()
+        for key, text in (("size", "Follow size"), ("turn", "Follow turning")):
+            a = m.addAction(text)
+            a.setCheckable(True)
+            a.setChecked(self.auto.follow[key])
+            a.toggled.connect(lambda on, key=key: self.auto.follow.update({key: on}))
+        m.addSeparator()
+        path = (m.addAction("Smooth the path", self.auto.smooth), m.addAction("Clear the path", self.auto.clear_path))
+        m.aboutToShow.connect(lambda: [a.setEnabled(self.auto.has_path) for a in path])
+        self.track.setMenu(m)
+        self.halt = QPushButton()
+        self.halt.setToolTip("Stop following the shape")
+        self.halt.clicked.connect(self.auto.stop)
+        self.auto.changed.connect(self._tracking)
         tail = QHBoxLayout()
+        tail.addWidget(self.track)
+        tail.addWidget(self.halt)
         tail.addStretch(1)
         tail.addWidget(self.keys)
         tail.addWidget(self.delete)
@@ -562,6 +585,14 @@ class Shapes(QWidget):
         lay.addLayout(body, 1)
         lay.addWidget(self.empty, 1)
         target.shape_changed.connect(lambda _i: self.refresh())
+        self._tracking()
+
+    def _tracking(self) -> None:
+        job = self.auto.tracking
+        self.track.setVisible(job is None)
+        self.halt.setVisible(job is not None)
+        if job is not None:
+            self.halt.setText("Stopping" if job.cancelled else f"Stop, {round(100 * (job.progress or 0))}%")
 
     @staticmethod
     def _keyed() -> list[str]:

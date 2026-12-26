@@ -202,7 +202,7 @@ class TrackHeaders(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         code = self._code(row)
         p.setPen(QPen(color("accent" if on else "line"), 1))
-        p.setBrush(color("accent_dim") if on else Qt.BrushStyle.NoBrush)
+        p.setBrush(color("active") if on else Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
         p.setFont(self.small)
         p.setPen(color("text" if on else "text_dim"))

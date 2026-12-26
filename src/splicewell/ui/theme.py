@@ -10,7 +10,8 @@ from PySide6.QtGui import QColor, QPalette
 C = {
     "bg": "#141517", "panel": "#1b1d20", "raised": "#24272b", "field": "#101113", "line": "#30343a",
     "line_soft": "#24272b", "text": "#e6e4df", "text_dim": "#9b9a94", "text_faint": "#65665f",
-    "accent": "#e8a33d", "accent_dim": "#7a5a2a", "accent_text": "#1a1409", "focus": "#f3bd6b",
+    "accent": "#e8a33d", "accent_dim": "#7a5a2a", "accent_text": "#1a1409",
+    "active": "#3b3020", "active_line": "#94703a", "focus": "#f3bd6b",
     "danger": "#e0604c", "ok": "#7fb069", "info": "#6aa5c9",
     "clip_video": "#3f5f7d", "clip_audio": "#4b6b48", "clip_title": "#70517a", "clip_generator": "#7a5f3d",
     "clip_adjust": "#5b5f66", "clip_compound": "#3f6f6b", "clip_subtitle": "#6b6844",
@@ -43,16 +44,17 @@ QPushButton, QToolButton {{ background: {C['raised']}; border: 1px solid {C['lin
 QToolButton {{ padding: 4px; background: transparent; border-color: transparent; }}
 QPushButton:hover, QToolButton:hover {{ background: {C['line']}; }}
 QPushButton:pressed, QToolButton:pressed {{ background: {C['field']}; }}
-QPushButton:checked, QToolButton:checked {{ background: {C['accent_dim']}; border-color: {C['accent']}; }}
+QPushButton:checked, QToolButton:checked {{ background: {C['active']}; border-color: {C['active_line']}; }}
+QPushButton:checked:hover, QToolButton:checked:hover {{ background: #493b26; }}
 QPushButton:disabled, QToolButton:disabled {{ color: {C['text_faint']}; }}
 QPushButton[role="primary"] {{ background: {C['accent']}; color: {C['accent_text']}; border-color: {C['accent']}; font-weight: 600; }}
 QPushButton[role="primary"]:hover {{ background: {C['focus']}; }}
 QPushButton[role="primary"]:disabled {{ background: {C['accent_dim']}; color: {C['text_dim']}; }}
 QPushButton:focus, QToolButton:focus, QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {C['focus']}; }}
 QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{ background: {C['field']}; border: 1px solid {C['line']}; border-radius: {RADIUS}px; padding: 3px 6px; selection-background-color: {C['accent_dim']}; }}
-QComboBox QAbstractItemView {{ background: {C['raised']}; border: 1px solid {C['line']}; selection-background-color: {C['accent_dim']}; }}
+QComboBox QAbstractItemView {{ background: {C['raised']}; border: 1px solid {C['line']}; selection-background-color: {C['active']}; }}
 QAbstractItemView {{ background: {C['panel']}; border: none; outline: none; }}
-QAbstractItemView::item:selected {{ background: {C['accent_dim']}; color: {C['text']}; }}
+QAbstractItemView::item:selected {{ background: {C['active']}; color: {C['text']}; }}
 QTreeView::item, QListWidget::item {{ padding: 3px 4px; }}
 #sections {{ background: transparent; }}
 #sections::item {{ padding: 6px 10px; border-radius: {RADIUS}px; }}
@@ -62,7 +64,7 @@ QMenuBar::item {{ background: transparent; padding: 6px 8px; border-radius: {RAD
 QMenu {{ background: {C['raised']}; }}
 QMenu {{ border: 1px solid {C['line']}; padding: 4px; }}
 QMenu::item {{ padding: 5px 24px 5px 12px; border-radius: 3px; }}
-QMenu::item:selected, QMenuBar::item:selected {{ background: {C['accent_dim']}; }}
+QMenu::item:selected, QMenuBar::item:selected {{ background: {C['active']}; }}
 QMenu::item:disabled {{ color: {C['text_faint']}; }}
 QMenu::separator {{ height: 1px; background: {C['line']}; margin: 4px 6px; }}
 QTabBar::tab {{ background: transparent; color: {C['text_dim']}; padding: 6px 12px; border-bottom: 2px solid transparent; }}

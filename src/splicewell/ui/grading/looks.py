@@ -32,6 +32,7 @@ from . import (
     graph,
     lookfile,
 )
+from .auto import auto_for
 from .bits import PIC, picture_list, tool_button
 from .builtin_looks import LOOKS, grade_of
 from .nodes import to_image
@@ -375,13 +376,14 @@ class LooksPanel(QWidget):
         self.menu_for(it.data(Qt.UserRole)).exec(w.viewport().mapToGlobal(pos))
 
     def menu_for(self, sid: str) -> QMenu:
-        m, t = QMenu(self), self.target
+        m, t, s = QMenu(self), self.target, self.still(sid)
         m.addAction("Apply", lambda: self.use(sid)).setEnabled(t.editable)
         m.addAction("Add its nodes after the current ones", lambda: self.append(sid)).setEnabled(t.editable)
         m.addAction("Apply to selected clips", lambda: self.use_on_selected(sid)).setEnabled(bool(self.session.selected_clips()))
         if sid not in self.builtin:
             m.addSeparator()
             m.addAction("Rename", lambda: self.rename(sid))
+            m.addAction("Match this clip to its picture", lambda: auto_for(t).match_still(s.name, s.image)).setEnabled(t.editable and bool(s.image))
             m.addAction("Update from the current grade", lambda: self.update_from_clip(sid)).setEnabled(t.active)
             m.addAction("Delete", lambda: self.delete(sid))
         m.addSeparator()

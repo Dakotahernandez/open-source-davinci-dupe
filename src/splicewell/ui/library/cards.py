@@ -231,7 +231,7 @@ class CardDelegate(_Editing):
         if on or over:
             q.setRenderHint(QPainter.Antialiasing)
             q.setPen(QPen(color("accent"), 1) if on else Qt.NoPen)
-            q.setBrush(color("accent_dim", 130) if on else color("raised"))
+            q.setBrush(color("active", 130) if on else color("raised"))
             q.drawRoundedRect(QRectF(rect).adjusted(1.5, 1.5, -1.5, -1.5), 4, 4)
             q.setRenderHint(QPainter.Antialiasing, False)
         box = self.picture(rect)
@@ -311,7 +311,7 @@ class ListDelegate(_Editing):
             return
         q.save()
         if option.state & QStyle.State_Selected:
-            q.fillRect(option.rect, color("accent_dim"))
+            q.fillRect(option.rect, color("active"))
         elif option.state & QStyle.State_MouseOver:
             q.fillRect(option.rect, color("raised"))
         box = self.picture(option.rect)

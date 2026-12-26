@@ -25,7 +25,8 @@ from ...effects import registry
 from ...model.types import Grade
 from ..icons import icon
 from ..theme import color
-from . import glyphs  # noqa: F401  (adds the icons)
+from . import glyphs, graph  # noqa: F401  (glyphs adds the icons)
+from .auto import auto_for
 from .bits import tool_button
 from .fields import FieldGrid
 from .picker import before_primaries, neutral_balance, picker_for
@@ -100,6 +101,11 @@ class GradingPanel(QWidget):
         self.balance = picker_for(t).button("balance", "Pick something grey or white in the viewer to balance the colours", self.balance_on)
         self.bar.addSpacing(4)
         self.bar.addWidget(self.balance)
+        self.auto = auto_for(t)
+        self.auto_button = tool_button("wand", "Balance this shot or match it to another")
+        self.auto_button.setPopupMode(QToolButton.InstantPopup)
+        self.auto_button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        self.bar.addWidget(self.auto_button)
         self.bar.addStretch(1)
         self.wheels = QStackedWidget()
         self.rows: dict[str, WheelRow] = {}
@@ -226,8 +232,34 @@ class GradingPanel(QWidget):
             m.addAction(acts[cid])
         self.more.setMenu(m)
         self.bar.addWidget(self.more)
+        self._auto_commands(m)
         self.show_view(next(iter(self.views), ""))
         self.show_tool(next(iter(self.tools), ""))
+
+    def _auto_commands(self, more: QMenu) -> None:
+        t, a, add = self.target, self.auto, self.services.actions.add
+        ok = lambda: t.editable  # noqa: E731
+        used = lambda: t.active and not graph.is_neutral(t.grade)  # noqa: E731
+        groups = (
+            (("grade.auto_color", "Auto colour", a.color, ok), ("grade.auto_balance", "Auto balance", a.balance, ok),
+             ("grade.auto_levels", "Auto levels", a.levels, ok)),
+            (("grade.match_before", "Match to the shot before", lambda: a.match_neighbour(-1), lambda: ok() and t.level == "clip" and t.neighbour(-1) is not None),
+             ("grade.match_after", "Match to the shot after", lambda: a.match_neighbour(1), lambda: ok() and t.level == "clip" and t.neighbour(1) is not None)),
+            (("grade.keep_reference", "Use this shot as the reference", a.keep_reference, lambda: t.active),
+             ("grade.match_reference", "Match to the reference", a.match_reference, lambda: ok() and a.reference is not None)),
+        )
+        m = QMenu(self.auto_button)
+        for i, group in enumerate(groups):
+            if i:
+                m.addSeparator()
+            for cid, label, fn, on in group:
+                m.addAction(add(cid, label, fn, "", "Grade", "auto", enabled=on))
+        self.auto_button.setMenu(m)
+        more.addSeparator()
+        for cid, label, fn, on in (("grade.export_lut", "Export grade as a LUT", a.export_lut, used),
+                                   ("grade.export_cdl", "Export node as a colour decision list", a.export_cdl, used),
+                                   ("grade.import_cdl", "Import a colour decision list", a.import_cdl, ok)):
+            more.addAction(add(cid, label, fn, "", "Grade", "files", enabled=on))
 
     def _before(self, on: bool) -> None:
         self.services.player.bypass = "grade" if on else ""
@@ -260,6 +292,7 @@ class GradingPanel(QWidget):
         self.wheels.setEnabled(ok)
         self.stack.setEnabled(ok)
         self.balance.setEnabled(ok)
+        self.auto_button.setEnabled(t.active)
         self.compare.setEnabled(t.active)
         view = "ranges" if self.view == "ranges" else "wheels"
         if view in self.rows:
