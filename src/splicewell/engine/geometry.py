@@ -33,6 +33,12 @@ class Placement:
         return tuple(max(0, min(12, floor(log2(max(f, 1e-9)) + 1e-4))) for f in self.foot)
 
     @property
+    def is_cubic(self) -> bool:
+        """Enlarged, only turned, or shrunk by halving alone: read with a cubic. Else averaged."""
+        hx, hy = self.halvings
+        return max(self.foot[0] * 0.5**hx, self.foot[1] * 0.5**hy) <= 1.02
+
+    @property
     def is_identity(self) -> bool:
         return self.is_copy and self.offset == (0, 0)
 

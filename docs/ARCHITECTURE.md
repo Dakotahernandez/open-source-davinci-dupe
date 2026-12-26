@@ -58,6 +58,21 @@ ui/          session.py (the shared state), pages.py (layout), one folder for ea
 * `services.documents` opens, saves, autosaves and recovers. Its `recent_changed` and `opened` tell you when.
 * Folders come from `config.py` (`data_dir`, `cache_dir`). `SPLICEWELL_HOME` moves them all, as tests do.
 
+## How a frame is drawn
+
+`geometry.py` works out where every layer lands and which can be skipped, for both renderers. For each
+layer: decode (at the size it needs, up to 8x for a zoom), effects, grade, then one pass that places it
+and blends it. Shrinking averages the source, enlarging and turning use a cubic. An adjustment layer
+changes what is below it. A transition gets both sides already placed.
+
+`select.make_renderer` takes the best graphics card, or numpy when there is none. The GPU renderer works
+in half floats, records a frame under a lock and reads it back later, so `begin(...)` can keep two or
+three frames in flight. An effect without WGSL, or whose shader a driver refuses, runs in numpy at that
+step alone. After a failure the frame is drawn in numpy, and the device is opened again. The viewer's
+frames are remembered by a hash of their plan in `cache.py`.
+
+`python tools/bench_render.py` measures all this on your computer.
+
 ## Tests
 
 `pytest` runs everything with generated clips whose frames carry their number and whose sound beeps at

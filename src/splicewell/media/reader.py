@@ -604,6 +604,14 @@ class MediaSource:
                     self._cond.notify_all()
 
     # ---- housekeeping
+    def set_limit(self, cache_bytes: int) -> None:
+        """Memory for decoded pictures. Takes effect with the next one."""
+        self._limit = max(int(cache_bytes), 32 * 1024 * 1024)
+
+    def generation(self, path: str) -> int:
+        """Goes up each time ``forget`` is called for the file, for caches built on these pictures."""
+        return self._gen.get(path, 0)
+
     def forget(self, path: str) -> None:
         """Drop everything held for a file that changed, moved or must be free to delete."""
         with self._cond:

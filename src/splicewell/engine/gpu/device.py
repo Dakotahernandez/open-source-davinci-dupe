@@ -248,6 +248,7 @@ class Recorder:
         self._enc = None
         self._chunk = None
         self._bytes = bytearray()
+        self._groups: OrderedDict[tuple, tuple] = OrderedDict()
         self.blank = self.upload(np.zeros((1, 1, 4), np.uint8))
 
     # ---- textures
@@ -286,6 +287,9 @@ class Recorder:
         """Free idle textures until no more than ``limit`` bytes of them are kept."""
         limit = self.pool_bytes if limit is None else limit
         total = self.idle_bytes()
+        if total <= limit:
+            return
+        self._groups.clear()  # they hold on to textures too
         for key, pool in list(self._pools.items()):  # oldest sizes first
             while pool and total > limit:
                 pool.popleft()
@@ -314,6 +318,22 @@ class Recorder:
         self._bytes.extend(bytes(at + size - len(self._bytes)))
         return {"buffer": self._chunk, "offset": at, "size": size}
 
+    def _group(self, layout, uniform: dict, views: tuple, buffers: tuple):
+        """The bind group for these resources. Frames repeat the same ones, and making one is slow in Python."""
+        key = (id(layout), id(uniform["buffer"]), uniform["offset"], uniform["size"], *map(id, views), *map(id, buffers))
+        hit = self._groups.get(key)
+        if hit is not None:
+            self._groups.move_to_end(key)
+            return hit[0]
+        entries = [{"binding": 0, "resource": uniform}, {"binding": 1, "resource": self.dev.sampler}]
+        entries += [{"binding": 2 + i, "resource": v} for i, v in enumerate(views)]
+        entries += [{"binding": 2 + len(views) + i, "resource": {"buffer": b, "offset": 0, "size": b.size}} for i, b in enumerate(buffers)]
+        group = self.dev.raw.create_bind_group(layout=layout, entries=entries)
+        self._groups[key] = (group, layout, uniform, views, buffers)  # holding them keeps their ids their own
+        if len(self._groups) > 256:
+            self._groups.popitem(last=False)
+        return group
+
     def draw(self, out: Tex, code: str, textures: tuple[Tex, ...] = (), uniforms: bytes = b"", buffers: tuple = (), label: str = "",
              user_code: str = "", header_lines: int = 0) -> Tex:
         """Run ``fs_main`` of ``code`` over every pixel of ``out``."""
@@ -321,10 +341,7 @@ class Recorder:
         f32 = "float" if "float32-filterable" in dev.features else "unfilterable-float"
         kinds = tuple(f32 if t.format == "rgba32float" else UNFILTERED.get(t.format, "float") for t in textures)
         pipe, layout = dev.pipeline(code, out.format, kinds, len(buffers), label, user_code, header_lines)
-        entries = [{"binding": 0, "resource": self._uniform(uniforms)}, {"binding": 1, "resource": dev.sampler}]
-        entries += [{"binding": 2 + i, "resource": t.view} for i, t in enumerate(textures)]
-        entries += [{"binding": 2 + len(textures) + i, "resource": {"buffer": b, "offset": 0, "size": b.size}} for i, b in enumerate(buffers)]
-        group = dev.raw.create_bind_group(layout=layout, entries=entries)
+        group = self._group(layout, self._uniform(uniforms), tuple(t.view for t in textures), buffers)
         rp = self._encoder().begin_render_pass(color_attachments=[
             {"view": out.view, "load_op": "clear", "store_op": "store", "clear_value": (0, 0, 0, 0)}])
         rp.set_pipeline(pipe)
@@ -374,6 +391,7 @@ class Recorder:
 
     def abandon(self) -> None:
         """Forget what was recorded, after an error."""
+        self._groups.clear()
         self._enc = self._chunk = None
         self._bytes.clear()
 

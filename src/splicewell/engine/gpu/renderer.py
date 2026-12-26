@@ -22,7 +22,7 @@ from ...effects import registry
 from ...effects.registry import EffectDef, RenderContext
 from ...model.types import GRADE_INPUT
 from ..blend import BLEND_INDEX, BLEND_WGSL
-from ..cpu import CpuRenderer, FrameSource, Ready, fetch, group_size
+from ..cpu import CpuRenderer, FrameSource, Ready, direct_u8, fetch, group_size
 from ..geometry import Placement, decode_size, first_visible, place
 from ..plan import FramePlan, FxPlan, LayerPlan, NodePlan, TransitionPlan
 from ..retime import neighbours
@@ -39,11 +39,25 @@ def _shader(body: str, textures: tuple[str, ...], uniforms: str, out: str = "vec
             f"{body}\n@fragment fn fs_main(@builtin(position) at: vec4f) -> @location(0) {out} {{ return run(at.xy, vec2i(at.xy)); }}\n")
 
 
-PLACE_FIELDS = "mx: vec4f, my: vec4f, rect: vec4f, soft: vec4f, k: vec4f, opacity: f32, blend: f32, adjust: f32, spread: f32"
+PLACE_FIELDS = "mx: vec4f, my: vec4f, rect: vec4f, soft: vec4f, k: vec4f, opacity: f32, blend: f32, adjust: f32, reads: f32"
 PLACE_WGSL = """
 fn tap(p: vec2f) -> vec4f {
   let q = vec2f(dot(u.mx.xyz, vec3f(p, 1.0)), dot(u.my.xyz, vec3f(p, 1.0)));
   return textureSampleLevel(t_src, s_lin, q * u.k.xy, 0.0);
+}
+fn weights(f: f32) -> vec4f {
+  return vec4f(f * (-0.5 + f * (1.0 - 0.5 * f)), 1.0 + f * f * (-2.5 + 1.5 * f), f * (0.5 + f * (2.0 - 1.5 * f)), f * f * (-0.5 + 0.5 * f));
+}
+// Catmull-Rom, for enlarging and turning.
+fn cubic(q: vec2f) -> vec4f {
+  let size = vec2f(textureDimensions(t_src));
+  let x = clamp(q * u.k.xy, vec2f(0.0), vec2f(1.0)) * size - 0.5; let i = vec2i(floor(x)); let f = x - floor(x);
+  let wx = weights(f.x); let wy = weights(f.y); let top = vec2i(size) - 1;
+  var c = vec4f(0.0);
+  for (var b = 0; b < 4; b++) { for (var a = 0; a < 4; a++) {
+    c += textureLoad(t_src, clamp(i + vec2i(a, b) - 1, vec2i(0), top), 0) * (wx[a] * wy[b]);
+  } }
+  return vec4f(c.rgb, clamp(c.a, 0.0, 1.0));
 }
 struct Placed { c: vec4f, cover: f32 }
 // The layer's straight colour here, its own alpha, and how much of the pixel it covers.
@@ -53,8 +67,12 @@ fn placed(at: vec2f) -> Placed {
   let hi = clamp((u.rect.zw - q) / u.soft.zw + 0.5, vec2f(0.0), vec2f(1.0));
   let cover = lo.x * lo.y * hi.x * hi.y;
   if (cover <= 0.0) { return Placed(vec4f(0.0), 0.0); }
-  var c = tap(at);
-  if (u.spread > 0.0) {
+  var c: vec4f;
+  if (u.reads == 1.0) {
+    c = tap(at);
+  } else if (u.reads == 16.0) {
+    c = cubic(q);
+  } else {
     c = 0.25 * (tap(at + vec2f(-0.25)) + tap(at + vec2f(0.25)) + tap(at + vec2f(-0.25, 0.25)) + tap(at + vec2f(0.25, -0.25)));
   }
   if (c.a > 1e-6) { c = vec4f(c.rgb / c.a, c.a); } else { c = vec4f(0.0); }
@@ -161,7 +179,9 @@ class Pic:
     @property
     def tex(self) -> Tex:
         if self._tex is None:
-            self._tex = self.r._usable(self.r.rec.upload(self._arr))
+            # Only a read-only array is sure to hold the same picture the next time it turns up.
+            r, fixed = self.r, not self._arr.flags.writeable
+            self._tex = r._uploaded(self._arr) if fixed else r._usable(r.rec.upload(self._arr))
         return self._tex
 
     @property
@@ -231,6 +251,8 @@ class GpuRenderer:
         if self.failure:
             return Ready(fallback())
         self._local.complete = True
+        if kind == "u8" and (out := direct_u8(self.source, plan, width, height)) is not None:
+            return Ready(out)
         pics = self._decode(plan, width, height)
         for attempt in (0, 1):
             try:
@@ -361,9 +383,9 @@ class GpuRenderer:
         return None if arr is None else self._uploaded(arr)
 
     def _uploaded(self, arr: np.ndarray) -> Tex:
-        """The texture for a decoded picture, kept for as long as the source keeps handing out that very array.
+        """The texture for a picture from memory, kept for as long as that very array lives.
 
-        So a held frame is sent once, and a file that changed on disk can never show its old picture.
+        So a held frame or a title at rest is sent once, and a file that changed can never show its old picture.
         """
         hit = self._textures.get(id(arr))
         if hit is not None:
@@ -372,11 +394,13 @@ class GpuRenderer:
                 self.stats["upload_hits"] += 1
                 return hit[1]
             self._drop(id(arr))
+        for k in [k for k, (ref, _) in self._textures.items() if ref() is None]:
+            self._drop(k)
         t = self._usable(self.rec.upload(arr))
         self.stats["uploads"] += 1
         self._textures[id(arr)] = (weakref.ref(arr), t)
         self._texture_bytes += t.nbytes
-        while len(self._textures) > 1 and (self._texture_bytes > self._limit or next(iter(self._textures.values()))[0]() is None):
+        while len(self._textures) > 1 and self._texture_bytes > self._limit:
             self._drop(next(iter(self._textures)))
         return t
 
@@ -475,8 +499,8 @@ class GpuRenderer:
     def _uniforms(self, p: Placement, t: Tex, halvings: tuple[int, int], opacity: float, blend: str, adjusting: bool) -> bytes:
         kx, ky = 0.5 ** halvings[0], 0.5 ** halvings[1]
         m = p.matrix
-        spread = max(p.foot[0] * kx, p.foot[1] * ky) > 1.02
-        return _f(*m[0], 0, *m[1], 0, *p.rect, *p.soft, kx / t.w, ky / t.h, 0, 0, opacity, BLEND_INDEX.get(blend, 0), adjusting, spread)
+        reads = 1 if p.is_copy else 16 if p.is_cubic else 4
+        return _f(*m[0], 0, *m[1], 0, *p.rect, *p.soft, kx / t.w, ky / t.h, 0, 0, opacity, BLEND_INDEX.get(blend, 0), adjusting, reads)
 
     def _drawn(self, plan: FramePlan, l: LayerPlan, w: int, h: int, below: Tex | None, pics: dict) -> tuple[Pic, Placement] | None:
         """Mirrors CpuRenderer._drawn."""

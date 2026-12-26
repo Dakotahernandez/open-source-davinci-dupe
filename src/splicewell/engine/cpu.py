@@ -20,6 +20,7 @@ from .geometry import (
     decode_size,
     effect_scale,
     first_visible,
+    is_opaque_cover,
     output_scale,
     place,
 )
@@ -98,6 +99,15 @@ def _taps(pos: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return i, np.minimum(i + 1, n - 1), (x - i).astype(np.float32)
 
 
+def _cubic(pos: np.ndarray, n: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Catmull-Rom: four (index, weight) pairs, edges held. Crisper than bilinear when enlarging or turning."""
+    x = np.clip(pos, 0, n) - 0.5
+    i = np.floor(x).astype(np.int32)
+    f = (x - i).astype(np.float32)
+    w = (f * (-0.5 + f * (1 - 0.5 * f)), 1 + f * f * (-2.5 + 1.5 * f), f * (0.5 + f * (2 - 1.5 * f)), f * f * (-0.5 + 0.5 * f))
+    return [(np.clip(i + k - 1, 0, n - 1), w[k]) for k in range(4)]
+
+
 def _edge(pos: np.ndarray, lo: float, hi: float, soft_lo: float, soft_hi: float) -> np.ndarray:
     return np.clip((pos - lo) / soft_lo + 0.5, 0, 1) * np.clip((hi - pos) / soft_hi + 0.5, 0, 1)
 
@@ -106,7 +116,7 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
     """Straight-alpha ``img`` drawn at its place on a ``w`` x ``h`` transparent picture.
 
     Shrinking averages the source: halvings first, then two bilinear reads each way inside every
-    output pixel. The GPU does the same steps.
+    output pixel. Enlarging and turning use a cubic. The GPU does the same steps.
     """
     sh, sw = img.shape[:2]
     out = np.zeros((h, w, 4), np.float32)
@@ -140,26 +150,35 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
         pm = _halve(pm, 1)
     kx, ky = 0.5**hx, 0.5**hy
     m = p.matrix
-    # Offsets of the extra reads, as a fraction of an output pixel. None are needed when enlarging.
-    offs = (-0.25, 0.25) if max(p.foot[0] * kx, p.foot[1] * ky) > 1.02 else (0.0,)
+    offs = (-0.25, 0.25)  # of the two reads each way, in output pixels
     ox, oy = np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5
     if abs(m[0, 1]) < 1e-9 and abs(m[1, 0]) < 1e-9:  # not turned: rows and columns can be done apart
-        rows = 0
-        for o in offs:
-            i, j, f = _taps((m[1, 1] * (oy + o) + m[1, 2]) * ky, pm.shape[0])
-            f = f[:, None, None]
-            rows = rows + pm[i] * (1 - f) + pm[j] * f
-        res = 0
-        for o in offs:
-            i, j, f = _taps((m[0, 0] * (ox + o) + m[0, 2]) * kx, pm.shape[1])
-            f = f[:, None]
-            res = res + rows[:, i] * (1 - f) + rows[:, j] * f
+        rows = res = 0
+        if p.is_cubic:
+            for i, f in _cubic((m[1, 1] * oy + m[1, 2]) * ky, pm.shape[0]):
+                rows = rows + pm[i] * f[:, None, None]
+            for i, f in _cubic((m[0, 0] * ox + m[0, 2]) * kx, pm.shape[1]):
+                res = res + rows[:, i] * f[:, None]
+        else:
+            for o in offs:
+                i, j, f = _taps((m[1, 1] * (oy + o) + m[1, 2]) * ky, pm.shape[0])
+                f = f[:, None, None]
+                rows = rows + pm[i] * (1 - f) + pm[j] * f
+            for o in offs:
+                i, j, f = _taps((m[0, 0] * (ox + o) + m[0, 2]) * kx, pm.shape[1])
+                f = f[:, None]
+                res = res + rows[:, i] * (1 - f) + rows[:, j] * f
         cov = _edge(m[1, 1] * oy + m[1, 2], p.rect[1], p.rect[3], p.soft[1], p.soft[3])[:, None] * _edge(
             m[0, 0] * ox + m[0, 2], p.rect[0], p.rect[2], p.soft[0], p.soft[2])[None, :]
     else:
         X, Y = np.meshgrid(ox, oy)
         res = 0
-        for a in offs:
+        if p.is_cubic:
+            cols = _cubic((m[0, 0] * X + m[0, 1] * Y + m[0, 2]) * kx, pm.shape[1])
+            for r, fy in _cubic((m[1, 0] * X + m[1, 1] * Y + m[1, 2]) * ky, pm.shape[0]):
+                for i, fx in cols:
+                    res = res + pm[r, i] * (fx * fy)[..., None]
+        for a in () if p.is_cubic else offs:
             for b in offs:
                 u = m[0, 0] * (X + a) + m[0, 1] * (Y + b) + m[0, 2]
                 v = m[1, 0] * (X + a) + m[1, 1] * (Y + b) + m[1, 2]
@@ -170,12 +189,15 @@ def resample(img: np.ndarray, p: Placement, w: int, h: int) -> np.ndarray:
         cov = _edge(m[0, 0] * X + m[0, 1] * Y + m[0, 2], p.rect[0], p.rect[2], p.soft[0], p.soft[2]) * _edge(
             m[1, 0] * X + m[1, 1] * Y + m[1, 2], p.rect[1], p.rect[3], p.soft[1], p.soft[3])
     res = np.asarray(res, np.float32)
-    if len(offs) > 1:
+    if not p.is_cubic:
         res *= np.float32(0.25)
     if not solid:
+        np.clip(res[..., 3], 0, 1, out=res[..., 3])
         a = res[..., 3:4]
         res[..., :3] = np.where(a > 1e-6, res[..., :3] / np.maximum(a, 1e-6), 0)
-    res[..., 3] *= cov.astype(np.float32)
+        res[..., 3] *= cov.astype(np.float32)
+    else:
+        res[..., 3] = cov
     out[y0:y1, x0:x1] = res
     return out
 
@@ -233,10 +255,12 @@ def to_integers(img: np.ndarray, dtype, dither: bool = False, alpha: bool = Fals
     a = np.clip(img[..., 3:4], 0, 1)
     rgb = img[..., :3] if alpha or (a == 1).all() else img[..., :3] * a
     out = np.empty(img.shape, dtype)
-    x = rgb * top + np.float32(0.5)
+    x = rgb * top
+    x += np.float32(0.5)
     if dither:
         x += noise(img.shape[1], img.shape[0], frame)
-    out[..., :3] = np.clip(np.nan_to_num(x), 0, top)
+    np.fmax(x, 0, out=x)  # also turns NaN into black
+    out[..., :3] = np.minimum(x, top, out=x)
     out[..., 3:] = a * top + 0.5 if alpha else np.iinfo(dtype).max
     return out
 
@@ -252,6 +276,31 @@ def fetch(source: FrameSource, retimer: Retimer, l: LayerPlan, size: tuple[int, 
                 return b if a is None else a
             return retimer.mix(a, b, w, l.retime, (l.path, ta))
     return source.picture(l.path, l.media_kind, time, size)
+
+
+def direct_u8(source: FrameSource, plan: FramePlan, w: int, h: int) -> np.ndarray | None:
+    """The frame straight from the decoder, when it is one untouched picture that fits exactly. Else None."""
+    raw = getattr(source, "picture_u8", None)
+    first = first_visible(plan, w, h)
+    if raw is None or plan.grade or len(plan.items) != first + 1 or isinstance(plan.items[first], TransitionPlan):
+        return None
+    l = plan.items[first]
+    if l.effects or l.grade or not is_opaque_cover(l, plan, w, h):
+        return None
+    if l.retime != "nearest" and neighbours(l.time, l.source_fps, l.speed)[2] > 0:
+        return None
+    size = decode_size(l, plan, w, h)
+    if abs(size[0] - w) > 1 or abs(size[1] - h) > 1:
+        return None
+    img = raw(l.path, l.media_kind, l.time, size)
+    if img is None or img.dtype != np.uint8:
+        return None
+    p = place(l.transform, img.shape[1], img.shape[0], plan.width, plan.height, w, h, l.native)
+    if p is None or not (p.is_identity and p.is_whole and img.shape[:2] == (h, w)):
+        return None
+    out = img.copy()
+    out[..., 3] = 255
+    return out
 
 
 class CpuRenderer:
@@ -298,6 +347,11 @@ class CpuRenderer:
 
     def layer(self, plan: FramePlan, l: LayerPlan, w: int, h: int, below: np.ndarray | None = None) -> np.ndarray | None:
         """The layer at output size, opacity applied, ready to composite. None when there is nothing to see."""
+        got = self._placed(plan, l, w, h, below)
+        return got[0] if got else None
+
+    def _placed(self, plan: FramePlan, l: LayerPlan, w: int, h: int, below) -> tuple[np.ndarray, tuple[slice, slice]] | None:
+        """The same, and the box of rows and columns that it can touch."""
         if l.opacity <= 0:
             return None
         got = self._drawn(plan, l, w, h, below)
@@ -310,7 +364,8 @@ class CpuRenderer:
             img = img.copy()
         if l.opacity < 1:
             img[..., 3] *= l.opacity
-        return img
+        x0, y0, x1, y1 = bounds(p)
+        return img, (slice(max(0, floor(y0)), max(0, ceil(y1))), slice(max(0, floor(x0)), max(0, ceil(x1))))
 
     def _drawn(self, plan: FramePlan, l: LayerPlan, w: int, h: int, below: np.ndarray | None) -> tuple[np.ndarray, Placement] | None:
         """The layer's own picture with its effects and grade, and where it goes."""
@@ -375,15 +430,23 @@ class CpuRenderer:
         while True:
             canvas = np.empty((h, w, 4), np.float32)
             canvas[...] = plan.background
+            ours = True  # False while the canvas is a picture that something else may still use
             for i, item in enumerate(plan.items[first:]):
                 if isinstance(item, TransitionPlan):
-                    canvas = self._transition(plan, item, w, h, canvas)
+                    canvas, ours = self._transition(plan, item, w, h, canvas), False
                 elif item.source == "adjustment":
-                    canvas = self._adjustment(plan, item, w, h, canvas)
+                    canvas, ours = self._adjustment(plan, item, w, h, canvas), False
                 else:
-                    img = self.layer(plan, item, w, h, canvas)
-                    if img is not None:
-                        canvas = over(canvas, img, item.blend)
+                    got = self._placed(plan, item, w, h, canvas)
+                    if got is not None:
+                        img, box = got
+                        if (box[0].stop - box[0].start) * (box[1].stop - box[1].start) < 0.8 * w * h:
+                            canvas = canvas if ours else canvas.copy()
+                            canvas[box] = over(canvas[box], img[box], item.blend)
+                            ours = True
+                        else:
+                            canvas = over(canvas, img, item.blend)
+                            ours = canvas is not img
                     elif i == 0 and first:  # the picture that hid the rest is missing, so show the rest
                         first = 0
                         break
@@ -402,6 +465,8 @@ class CpuRenderer:
     def render_u8(self, plan: FramePlan, width: int, height: int, dither: bool = False, alpha: bool = False) -> np.ndarray:
         """uint8 RGBA: opaque over black, or straight alpha when asked."""
         self._local.complete = True
+        if (out := direct_u8(self.source, plan, width, height)) is not None:
+            return out
         return to_integers(self._render(plan, width, height), np.uint8, dither, alpha, plan.frame)
 
     def render_u16(self, plan: FramePlan, width: int, height: int, alpha: bool = False) -> np.ndarray:

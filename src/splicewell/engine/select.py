@@ -10,6 +10,7 @@ from .cpu import CpuRenderer, FrameSource, Renderer
 
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
+_preferred = ""  # what the person chose in Settings, for the viewer and for exports
 _devices: dict[str, object] = {}  # one open device for each adapter, shared by all renderers
 
 
@@ -18,6 +19,12 @@ def list_adapters() -> list[dict]:
     from .gpu.device import list_adapters as found
 
     return [{k: v for k, v in a.items() if k != "adapter"} for a in found()]
+
+
+def set_preferred(prefer: str) -> None:
+    """The choice that make_renderer uses when it is not told one: "" for the best card, "cpu" or an adapter id."""
+    global _preferred
+    _preferred = prefer or ""
 
 
 def _open(prefer: str):
@@ -40,9 +47,10 @@ def make_renderer(source: FrameSource, prefer: str | None = None) -> Renderer:
     """A renderer for ``source``. Always returns one.
 
     ``prefer``: None picks the best graphics card, "cpu" the processor, "gpu" any adapter, even a slow
-    software one, or an ``id`` from ``list_adapters``. SPLICEWELL_RENDERER sets it from outside.
+    software one, or an ``id`` from ``list_adapters``. SPLICEWELL_RENDERER sets it from outside, and
+    ``set_preferred`` for the whole app.
     """
-    prefer = prefer or os.environ.get("SPLICEWELL_RENDERER") or None
+    prefer = prefer or os.environ.get("SPLICEWELL_RENDERER") or _preferred or None
     if prefer == "cpu":
         return CpuRenderer(source)
     try:
@@ -55,8 +63,9 @@ def make_renderer(source: FrameSource, prefer: str | None = None) -> Renderer:
                 raise
             log.warning("The chosen graphics card could not be used, taking the best one", exc_info=True)
             prefer, dev = None, _open("")
-        # A software adapter runs the same shaders on the processor, with more overhead than numpy
-        # for simple edits, but far faster than numpy for effects. It is worth using.
+        if dev.is_software and not prefer:
+            log.info("Only a software graphics adapter was found, which is no quicker than the processor")
+            return CpuRenderer(source)
         r = GpuRenderer(source, dev)
         log.info("Rendering with %s", r.name)
         return r

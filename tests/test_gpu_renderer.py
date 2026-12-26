@@ -278,3 +278,19 @@ def test_a_held_picture_is_sent_once_and_a_changed_one_again():
     pic[..., 3] = 255
     assert r.render_u8(plan(layer("solid")), W, H)[5, 5, 0] == 90
     r.close()
+
+
+def test_a_title_at_rest_is_sent_once():
+    still = np.full((H, W, 4), 0.5, np.float32)
+    still.setflags(write=False)
+    registry._effects["test.title"] = EffectDef("test.title", "x", "title", cpu=lambda i, p, c: still)
+    try:
+        r = GpuRenderer(SRC, gpu_runner().rec.dev)
+        for f in range(3):
+            l = LayerPlan("t", "generator", generator=FxPlan("test.title", {}), frame=f, duration=9)
+            out = r.render_u8(plan(l, background=(0, 0, 0, 0)), W, H)
+            assert abs(int(out[5, 5, 0]) - 64) <= 1
+        assert r.stats["uploads"] == 1
+        r.close()
+    finally:
+        registry._effects.pop("test.title")
