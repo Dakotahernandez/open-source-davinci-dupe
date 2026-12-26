@@ -98,6 +98,7 @@ class CachedRenderer:
         self.limit = limit
         self.hits = self.misses = 0
         self._lock = threading.Lock()
+        self._local = threading.local()
         self._kept: OrderedDict[bytes, np.ndarray] = OrderedDict()
         self._bytes = 0
         if hasattr(inner, "render"):
@@ -124,7 +125,14 @@ class CachedRenderer:
     def __getattr__(self, name: str):
         if name.startswith("_"):  # not made yet, or a special method that the renderer has no say in
             raise AttributeError(name)
+        if name.startswith("render"):
+            self._local.kept = False
         return getattr(self.inner, name)
+
+    @property
+    def complete(self) -> bool:
+        """As the renderers' own. A kept frame always is, since only complete ones are kept."""
+        return getattr(self._local, "kept", False) or getattr(self.inner, "complete", True)
 
     def _key(self, plan: FramePlan, w: int, h: int, dither: bool, alpha: bool) -> bytes:
         # A file that changed on disk raises its generation in the source.
@@ -139,8 +147,10 @@ class CachedRenderer:
             if hit is not None:
                 self._kept.move_to_end(key)
                 self.hits += 1
+                self._local.kept = True
                 return hit
             self.misses += 1
+            self._local.kept = False
         img = self.inner.render_u8(plan, width, height, dither=dither, alpha=alpha)
         if getattr(self.inner, "complete", True) and img.nbytes <= self.limit:
             img.setflags(write=False)
@@ -158,7 +168,9 @@ class CachedRenderer:
                 hit = self._kept.get(self._key(plan, width, height, kw.get("dither", False), kw.get("alpha", False)))
             if hit is not None:
                 self.hits += 1
+                self._local.kept = True
                 return Ready(hit)
+        self._local.kept = False
         return self.inner.begin(plan, width, height, kind, **kw)
 
     def has(self, plan: FramePlan, width: int, height: int) -> bool:

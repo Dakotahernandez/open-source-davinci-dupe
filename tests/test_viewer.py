@@ -260,7 +260,7 @@ def test_settings_reach_the_player(ui):
     sv.settings.set("playback.volume", 0)
     assert sv.player.sound.device.volume == 0
     sv.settings.set("playback.cache_mb", 256)
-    assert sv.player.store.budget == 256 * 1024 * 1024
+    assert sv.player.store.budget == 64 * 1024 * 1024
     sv.settings.reset("playback.")
 
 
@@ -274,7 +274,7 @@ def test_missing_file_is_said_on_the_picture(ui, qtbot, tmp_path):
     s.add_media([m])
     s.update_clip("Swap", clip(s).id, lambda c: replace(c, kind="media", generator=None, media_id="m1"))
     qtbot.waitUntil(lambda: bool(w.view.note), timeout=5000)
-    s.undo()
+    s.undo()  # back to a picture that the renderer has kept
     qtbot.waitUntil(lambda: not w.view.note, timeout=5000)
 
 

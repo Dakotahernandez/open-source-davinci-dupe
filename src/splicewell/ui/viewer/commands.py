@@ -64,7 +64,7 @@ def use_settings(services, actions=None) -> None:
     """Give the person's playback settings to both players."""
     st = services.settings
     for p in services.player.peers:
-        p.store.budget = st["playback.cache_mb"] * 1024 * 1024 // (1 if p is services.player else 4)
+        p.store.budget = st["playback.cache_mb"] * 1024 * 1024 // (4 if p is services.player else 16)  # the rest is for decoding
         p.scrub_sound, p.cache_when_idle = st["playback.scrub_sound"], st["playback.idle_cache"]
         if p.quality != st["playback.quality"]:
             p.quality = st["playback.quality"]
