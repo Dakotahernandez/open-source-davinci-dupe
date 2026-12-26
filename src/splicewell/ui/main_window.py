@@ -465,7 +465,7 @@ class MainWindow(QMainWindow):
     # ---- the end
     def closeEvent(self, e) -> None:
         if not self._closing:
-            if not self.documents.may_discard():
+            if not self.services.exports.may_quit(self) or not self.documents.may_discard():
                 e.ignore()
                 return
             self._closing = True

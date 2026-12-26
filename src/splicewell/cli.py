@@ -33,7 +33,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--quality", choices=("draft", "good", "high", "best"))
     r.add_argument("--software", action="store_true", help="do not use the graphics chip to encode")
     r.add_argument("--loudness", type=float, help="target loudness in LUFS, such as -14")
-    r.add_argument("--subtitles", choices=("none", "soft", "srt", "vtt"))
+    r.add_argument("--subtitles", choices=("burn", "none", "soft", "srt", "vtt"), help="in the picture, left out, as a track, or as a file beside it")
     r.add_argument("--allow-missing", action="store_true", help="go on when media files are missing")
     r.add_argument("-y", "--overwrite", action="store_true", help="replace the file if it is there")
     r.add_argument("-q", "--quiet", action="store_true", help="print only errors")
@@ -46,15 +46,6 @@ def _frame(text: str, fps) -> int:
     from .model.timecode import parse_tc
 
     return int(text) if text.isdigit() else parse_tc(text, fps)
-
-
-def _qt() -> object:
-    """Titles need Qt's fonts, which need an application object but no display."""
-    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication(["splicewell"])
 
 
 def _settings(a: argparse.Namespace, tl):
@@ -99,7 +90,7 @@ def _settings(a: argparse.Namespace, tl):
     if a.fps:
         over["fps"] = exact_fps(Fraction(a.fps))
     if a.subtitles:
-        over["subtitles"] = "" if a.subtitles == "none" else a.subtitles
+        over["subtitles"] = "" if a.subtitles == "burn" else a.subtitles
     if a.software:
         over["hardware"] = False
     out = os.path.abspath(a.output)
@@ -129,7 +120,6 @@ def _render(a: argparse.Namespace) -> int:
     if os.path.exists(s.path) and not a.overwrite:
         print(f"{s.path} is already there. Add -y to replace it.", file=sys.stderr)
         return 2
-    app = _qt()  # noqa: F841  kept alive until the end
     job = prepare(project, tl.id, s, a.allow_missing)
     began = shown = time.monotonic()
     live = sys.stderr.isatty() and not a.quiet

@@ -42,7 +42,7 @@ SIDES = (2160, 1440, 1080, 720, 480)
 SHAPES = {(1080, 1920): "Vertical", (1080, 1080): "Square", (1080, 1350): "Portrait 4:5"}
 LOUDNESS = ((None, "Leave as mixed"), (-14.0, "-14 LUFS, online video"), (-16.0, "-16 LUFS, podcasts"), (-23.0, "-23 LUFS, European TV"), (-24.0, "-24 LUFS, American TV"))
 CHROMA = {"420": "4:2:0, the usual", "422": "4:2:2", "444": "4:4:4, sharpest colour"}
-SUBTITLES = (("", "Leave out"), ("soft", "In the file, can be switched on"), ("srt", "SRT file beside it"), ("vtt", "VTT file beside it"))
+SUBTITLES = (("", "In the picture, as on the timeline"), ("none", "Leave out"), ("soft", "Separate, can be switched on"), ("srt", "SRT file beside it"), ("vtt", "VTT file beside it"))
 
 
 class Row(QWidget):

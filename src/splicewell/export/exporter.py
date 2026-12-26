@@ -27,6 +27,7 @@ from ..engine.cpu import CpuRenderer, Renderer
 from ..engine.plan import plan_frame
 from ..media.reader import MediaSource
 from ..model.types import Project
+from ..text import fonts
 from . import encoders as enc
 from . import level, sidecar
 from .convert import has_alpha, to_frame
@@ -64,6 +65,8 @@ def export(
     job = prepare(project, timeline_id, s, allow_missing)
     check_destination(job)
     say = message or (lambda _t: None)
+    if job.codec is not None and not fonts.ready():  # before the render threads start: only the main thread can make it so
+        say("Titles cannot be drawn here, because there is no Qt application.")
     own = None
     if renderer is None and job.codec is not None:
         own = MediaSource()
@@ -120,6 +123,10 @@ class _Run:
     def __init__(self, project, timeline_id, job: Job, renderer, mixer, progress, cancelled, preview, say):
         self.project, self.tid, self.job = project, timeline_id, job
         self.renderer, self.mixer = renderer, mixer
+        self.shown = project  # what is drawn: without the subtitles when they go elsewhere
+        if job.settings.subtitles:
+            tl = replace(job.timeline, tracks=tuple(replace(t, muted=True) if t.kind == "subtitle" else t for t in job.timeline.tracks))
+            self.shown = project.with_timeline(tl)
         self.progress, self.cancelled, self.preview, self.say = progress, cancelled, preview, say
         self._shown = 0.0
         self._lock = threading.Lock()
@@ -137,7 +144,7 @@ class _Run:
     # ---- picture
     def render(self, frame: int) -> tuple[int, np.ndarray]:
         f = self.job.framing
-        plan = plan_frame(self.project, self.tid, frame)
+        plan = plan_frame(self.shown, self.tid, frame)
         keep = has_alpha(self.job.pix_fmt)
         if keep:
             plan = replace(plan, background=(0.0, 0.0, 0.0, 0.0))

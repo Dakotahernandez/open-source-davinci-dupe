@@ -119,6 +119,19 @@ def test_export_now_and_queue_panel(ui, qtbot):
     assert not y.rows and y.empty.isVisible()
 
 
+def test_quitting_asks_while_an_export_runs(ui, qtbot, monkeypatch):
+    from splicewell.ui.export import service
+
+    _s, services, x, _d = ui
+    asked = []
+    monkeypatch.setattr(service, "ask", lambda *a: asked.append(a) or "stay")
+    assert services.exports.may_quit(None) and not asked
+    with qtbot.waitSignal(services.exports.queue.idle, timeout=30000):
+        services.exports.set(settings=replace(services.exports.state.settings, short_side=0, speed="fast"))
+        services.exports.quick()
+        assert not services.exports.may_quit(None) and "still exporting" in asked[0][1]
+
+
 def test_reorder_by_keys(ui, qtbot):
     session, services, x, _d = ui
     y = queue_panel.create(session, services)

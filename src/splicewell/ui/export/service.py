@@ -17,6 +17,7 @@ from ...export.plan import ExportSettings, duration_text, size_text, split_range
 from ...export.queue import QueueItem, RenderQueue
 from ...model.serialize import _plain, to_data
 from ...model.types import Timeline
+from ..dialogs.ask import ask
 
 RANGES = {"all": "Whole timeline", "marks": "In point to out point", "clips": "Each clip as its own file", "sections": "Each marker section as its own file"}
 DEFAULT_NAME = "{timeline}"
@@ -172,6 +173,12 @@ class ExportCenter(QObject):
             self._tray.show()
             self._tray.showMessage(APP_NAME, f"{it.name} is ready." if it.state == "done" else f"{it.name} was not exported.")
             QTimer.singleShot(15000, self._tray.hide)
+
+    def may_quit(self, parent) -> bool:
+        """Ask before quitting stops an export. It waits in the queue and starts over next time."""
+        it = self.queue.current
+        return it is None or ask(parent, f"{it.name} is still exporting", "If you quit now, it stops and waits in the render queue for next time.",
+                                 [("quit", "Quit"), ("stay", "Go on exporting")]) == "quit"
 
     def close(self) -> None:
         self.remember()

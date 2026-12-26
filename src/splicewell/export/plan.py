@@ -55,7 +55,7 @@ class ExportSettings:
     channels: int = 2
     loudness: float | None = None  # target in LUFS
     peak: float = -1.0  # highest true peak in dBTP when loudness is set
-    subtitles: str = ""  # "" none, "soft" a track in the file, "srt" or "vtt" a file beside it
+    subtitles: str = ""  # "" in the picture as on the timeline, "none", "soft" a track in the file, "srt" or "vtt" a file beside it
     title: str = ""
     chapters: bool = False  # from the timeline's markers
     timecode: bool = False

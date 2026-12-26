@@ -301,6 +301,9 @@ def test_titles_chapters_timecode_and_subtitles(clips, tmp_path):
         got = subprocess.run([FFMPEG, "-v", "error", "-copyts", "-i", str(out), "-map", "0:s", "-f", "srt", "-"], capture_output=True, text=True, check=True).stdout
         assert "00:00:00,250 --> 00:00:00,750\nHello" in got and "00:00:01,000 --> 00:00:01,500\nÜben" in got
     export(p, tid, ExportSettings(str(tmp_path / "side.mp4"), subtitles="srt", start=24, speed="fast"))
+    text = lambda name: decode_file(tmp_path / name)[0][2][90:].mean(-1).max()  # noqa: E731
+    export(p, tid, ExportSettings(str(tmp_path / "burnt.mp4"), start=24, end=30, speed="fast"))
+    assert text("burnt.mp4") > text("side.mp4") + 25  # white words, or only the picture
     assert (tmp_path / "side.srt").read_text(encoding="utf-8") == "1\n00:00:00,000 --> 00:00:00,500\nÜben\n\n"
 
 
