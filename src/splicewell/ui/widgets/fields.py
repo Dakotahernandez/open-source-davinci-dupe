@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QFontDatabase, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...text.fonts import families, resolve_family
 from ..icons import icon, pixmap
 from ..theme import RADIUS, color
 from . import glyphs  # noqa: F401
@@ -372,7 +373,7 @@ class _FontDelegate(QStyledItemDelegate):
 
     def initStyleOption(self, opt, index) -> None:
         super().initStyleOption(opt, index)
-        f = QFont(index.data())
+        f = QFont(resolve_family(index.data()))
         f.setPixelSize(15)
         opt.font = f
 
@@ -387,12 +388,11 @@ class FontField(ChoiceField):
 
     def __init__(self, value: str = "", parent: QWidget | None = None):
         if not FontField._families:
-            FontField._families = tuple(f for f in QFontDatabase.families() if not f.startswith("."))
-        fams = FontField._families
-        super().__init__((("", "Default font"), *((f, f) for f in fams)), parent=parent)
+            FontField._families = tuple(families())  # "Sans", "Serif" and "Mono" first, which every computer has
+        super().__init__(tuple((f, f) for f in FontField._families), parent=parent)
         self.setItemDelegate(_FontDelegate(self))
         self.view().setMinimumWidth(240)
-        self.set_value(value or "")
+        self.set_value(value or "Sans")
 
 
 class CurveField(QWidget):
