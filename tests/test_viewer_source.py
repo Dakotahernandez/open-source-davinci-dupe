@@ -207,3 +207,18 @@ def test_dropping_the_sound_alone(ui, qtbot):
     kinds = {x.kind: len(x.clips) for x in s.timeline.tracks if x.clips}
     assert sum(len(x.clips) for x in s.timeline.tracks) == sum(before) + 1
     assert kinds["video"] == 2
+
+
+def test_insert_in_the_middle_of_a_clip_goes_to_the_end_of_the_new_one(ui, qtbot):
+    from splicewell.ui.timeline import panel
+
+    s, sv, w, _v = ui
+    qtbot.addWidget(panel.create(s, sv))
+    m = s.project.media[1]
+    s.preview_media_requested.emit(m.id)
+    w.mark_in(6)
+    w.mark_out(11)
+    s.set_playhead(10)
+    w.place("insert")
+    assert s.playhead == 16
+    assert {c.media_id for c in s.selected_clips()} == {m.id} and len(s.selected_clips()) == 2

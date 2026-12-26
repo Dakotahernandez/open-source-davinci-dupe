@@ -694,7 +694,11 @@ class TimelineController(QObject):
                 replace(tl, **fresh) if fresh else tl, item, f, v.id if v else "", a.id if a else "", mode)):
             new = self.clips()
             if new:
-                self.session.set_playhead(max(c.end for c in new))
+                # A clip that was cut in two has a new second half as well: that is not what was placed.
+                at = min(c.start for c in new)
+                placed = [c for c in new if c.start == at]
+                self.session.set_selection({c.id for c in placed})
+                self.session.set_playhead(max(c.end for c in placed))
         else:
             self.say("Nothing was placed. Pick a target track that is not locked")
 
