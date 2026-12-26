@@ -24,7 +24,6 @@ TILE = 512
 NAME_H = 16
 KIND_COLOR = {"media": "clip_video", "title": "clip_title", "generator": "clip_generator", "adjustment": "clip_adjust",
               "compound": "clip_compound", "subtitle": "clip_subtitle"}
-THUMB_HEIGHTS = (32, 48, 72, 108, 162)
 GAIN_TOP = 12.0  # dB at the top of the volume line
 
 
@@ -330,7 +329,8 @@ class ClipPainter(QObject):
         vw, vh = (vi.height, vi.width) if vi.rotation % 180 else (vi.width, vi.height)
         tw = max(8.0, body.height() * vw * float(vi.pixel_aspect or 1) / max(vh, 1))
         want.add(item.path)
-        height = next((x for x in THUMB_HEIGHTS if x >= body.height() * p.device().devicePixelRatio()), THUMB_HEIGHTS[-1])
+        height = round(body.height() * p.device().devicePixelRatio())
+        near = getattr(self.thumbs, "near", None)
         ppf, fps = self.view.ppf, self.tl.fps
         p.save()
         p.setClipRect(body)
@@ -356,6 +356,8 @@ class ClipPainter(QObject):
                 if item.duration and ts >= item.duration:
                     ts = max(Fraction(0), item.duration - Fraction(1, 10))
             img = self.thumbs.get(item.path, item.kind, ts, height)
+            if img is None and near is not None:
+                img = near(item.path, ts, height)  # something close by until the right one is ready
             if img is not None and not img.isNull():
                 p.drawImage(QRectF(x, body.top(), tw, body.height()), img)
                 p.fillRect(QRectF(x + tw - 0.5, body.top(), 1, body.height()), color("bg", 90))

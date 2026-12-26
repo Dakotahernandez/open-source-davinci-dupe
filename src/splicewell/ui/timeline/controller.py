@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from fractions import Fraction
 
@@ -18,7 +18,6 @@ from ...model.types import (
     Track,
     new_id,
     replace_clip,
-    replace_track,
 )
 from .view import View
 
@@ -40,6 +39,8 @@ class TimelineController(QObject):
         self.gap: tuple[str, int, int] | None = None  # a selected empty space: track, first and last frame
         self.follow = "page"  # "page" | "smooth" | "off"
         self._targets: dict[tuple[str, str], str] = {}  # (timeline id, kind) -> track id
+        # Asked before the first clip goes on an empty timeline: timeline fields to change to fit it, or None.
+        self.match_first: Callable[[list], dict | None] | None = None
         session.preview_media_requested.connect(self._opened)
         session.selection_changed.connect(lambda: self.session.selection and self.set_gap(None))
         session.project_changed.connect(lambda _o, _n: self._check_gap())
@@ -183,15 +184,8 @@ class TimelineController(QObject):
                     self.set_gap(None)
             return
 
-        def go(tl: Timeline) -> Timeline:
-            clips = {c.id for t in tl.tracks for c in t.clips if c.id in ids}
-            trans = ids - clips
-            if trans:
-                tl = ops.remove_transitions(tl, trans)
-            return ops.delete(tl, clips, ripple) if clips else tl
-
         first = min((c.start for c in self.clips()), default=None)
-        if self.edit(label, go):
+        if self.edit(label, lambda tl: ops.delete(tl, ids, ripple)):
             self.session.set_selection(())
             if ripple and first is not None and self.session.playhead > first:
                 self.session.set_playhead(first)
@@ -219,7 +213,7 @@ class TimelineController(QObject):
 
     def extract(self) -> None:
         r = self.range()
-        if r and self.edit("Extract range", lambda tl: replace(ops.extract(tl, *r), in_point=None, out_point=None)):
+        if r and self.edit("Extract range", lambda tl: ops.set_range(ops.extract(tl, *r), None, None)):
             self.session.set_playhead(r[0])
 
     def close_gap(self) -> None:
@@ -261,12 +255,12 @@ class TimelineController(QObject):
         if not all_tracks:
             chosen = [c.id for c in self.clips() if c.start < f < c.end]
             ids = self.with_links(chosen) if chosen else None
-        if not self.edit("Split", lambda tl: ops.split(tl, f, ids)):
+        if not self.edit("Split", lambda tl: ops.split(tl, f, ids, linked=False)):
             self.say("There is no clip to split at the playhead")
 
     def split_at(self, frame: int, clip_id: str | None) -> bool:
         ids = None if clip_id is None else self.with_links({clip_id})
-        return self.edit("Split", lambda tl: ops.split(tl, frame, ids))
+        return self.edit("Split", lambda tl: ops.split(tl, frame, ids, linked=False))
 
     def trim_to_playhead(self, edge: str, ripple: bool) -> None:
         f, clips = self.session.playhead, self.under_playhead()
@@ -287,7 +281,7 @@ class TimelineController(QObject):
         def go(tl: Timeline) -> Timeline:
             for c in todo:
                 d = f - c.start if edge == "in" else f - c.end
-                tl = ops.trim(tl, c.id, edge, d, ripple=ripple, linked=linked)
+                tl = ops.trim(tl, c.id, edge, d, ripple=ripple, linked=linked, source_len=self.session.project)
             return tl
 
         if self.edit("Trim start to playhead" if edge == "in" else "Trim end to playhead", go) and ripple and edge == "in":
@@ -343,20 +337,20 @@ class TimelineController(QObject):
     # ---- in, out and markers
     def set_in(self, frame: int | None = None) -> None:
         f = self.session.playhead if frame is None else frame
-        self.edit("Mark in", lambda tl: replace(tl, in_point=f, out_point=tl.out_point if tl.out_point is not None and tl.out_point > f else None))
+        self.edit("Mark in", lambda tl: ops.set_range(tl, f, tl.out_point if tl.out_point is not None and tl.out_point > f else None))
 
     def set_out(self, frame: int | None = None) -> None:
         f = self.session.playhead + 1 if frame is None else frame
-        self.edit("Mark out", lambda tl: replace(tl, out_point=f, in_point=tl.in_point if tl.in_point is not None and tl.in_point < f else None))
+        self.edit("Mark out", lambda tl: ops.set_range(tl, tl.in_point if tl.in_point is not None and tl.in_point < f else None, f))
 
     def clear_range(self) -> None:
-        self.edit("Clear in and out", lambda tl: replace(tl, in_point=None, out_point=None))
+        self.edit("Clear in and out", lambda tl: ops.set_range(tl, None, None))
 
     def mark_selection(self) -> None:
         clips = self.clips() or self.under_playhead(False)
         if clips:
             a, b = min(c.start for c in clips), max(c.end for c in clips)
-            self.edit("Mark clip", lambda tl: replace(tl, in_point=a, out_point=b))
+            self.edit("Mark clip", lambda tl: ops.set_range(tl, a, b))
 
     def marker_at(self, frame: int) -> Marker | None:
         return next((m for m in self.tl.markers if m.frame <= frame < m.frame + max(m.duration, 1)), None) if self.tl else None
@@ -367,7 +361,7 @@ class TimelineController(QObject):
         return m if self.edit("Add marker", lambda tl: ops.add_marker(tl, m)) else None
 
     def update_marker(self, m: Marker, label: str = "Edit marker", merge: str | None = None) -> None:
-        self.edit(label, lambda tl: ops.update_marker(tl, m), merge)
+        self.edit(label, lambda tl: ops.update_marker(tl, m.id, **_marker_fields(m)), merge)
 
     def remove_marker(self, marker_id: str) -> None:
         self.edit("Delete marker", lambda tl: ops.remove_marker(tl, marker_id))
@@ -423,7 +417,7 @@ class TimelineController(QObject):
                     continue
                 group = self.with_links({cid}, tl)
                 done |= group
-                tl = ops.set_speed(tl, cid, speed, ripple)
+                tl = ops.set_speed(tl, cid, speed, ripple, linked=self.session.linked_selection)
                 for g in group:
                     f = tl.find_clip(g)
                     if f and f[1].audio.preserve_pitch != keep_pitch:
@@ -526,12 +520,27 @@ class TimelineController(QObject):
         ids = [self.source_id] if self.source_id else list(self.session.media_selection)
         return [m for m in (p.media_item(i) for i in ids) if m]
 
-    def place(self, items, frame: int, mode: str = "overwrite", video: Track | None = None, audio: Track | None = None,
-              label: str = "") -> int:
-        """Lay media items end to end from ``frame``. Returns the frame after the last one."""
+    def place(self, items, frame: int, mode: str = "overwrite", video=None, audio=None, label: str = "") -> int:
+        """Lay media items end to end from ``frame``. Returns the frame after the last one.
+
+        ``video`` and ``audio`` are tracks, "new" for a track to be added, or None to leave that part out.
+        """
         end = [frame]
+        fresh = self.match_first(items) if self.match_first and not self.has_clips() else None
+
+        def add(tl: Timeline, kind: str) -> tuple[Timeline, Track]:
+            old = {t.id for t in tl.tracks}
+            tl = ops.add_track(tl, kind)
+            return tl, next(t for t in tl.tracks if t.id not in old)
 
         def go(tl: Timeline) -> Timeline:
+            nonlocal video, audio
+            if fresh:
+                tl = replace(tl, **fresh)
+            if video == "new":
+                tl, video = add(tl, "video")
+            if audio == "new":
+                tl, audio = add(tl, "audio")
             vs, au, at = [], [], frame
             for m in items:
                 v, a = ops.media_clips(m, tl, at, m.mark_in, m.mark_out)
@@ -631,11 +640,7 @@ class TimelineController(QObject):
 
     # ---- tracks
     def track_update(self, track_id: str, label: str, merge: str | None = None, **fields) -> None:
-        def go(tl: Timeline) -> Timeline:
-            t = tl.track(track_id)
-            return replace_track(tl, replace(t, **fields)) if t else tl
-
-        self.edit(label, go, merge)
+        self.edit(label, lambda tl: ops.set_track(tl, track_id, **fields), merge)
 
     def add_track(self, kind: str, index: int | None = None) -> None:
         self.edit(f"Add {_kind_word(kind)} track", lambda tl: ops.add_track(tl, kind, index))
@@ -660,12 +665,17 @@ class TimelineController(QObject):
     def move_track(self, track_id: str, step: int) -> None:
         """Move a track one place up (+1) or down (-1) on screen."""
         tl = self.tl
-        i = next((k for k, t in enumerate(tl.tracks) if t.id == track_id), None)
-        if i is None:
+        track = tl.track(track_id)
+        same = [t.id for t in tl.tracks if track and t.kind == track.kind]
+        if track is None:
             return
-        j = i + (step if tl.tracks[i].kind != "audio" else -step)
-        if 0 <= j < len(tl.tracks) and tl.tracks[j].kind == tl.tracks[i].kind:
+        j = same.index(track_id) + (step if track.kind != "audio" else -step)
+        if 0 <= j < len(same):
             self.edit("Move track", lambda tl: ops.move_track(tl, track_id, j))
+
+    def place_track(self, track_id: str, index: int) -> None:
+        """Put a track at ``index`` among its kind, counted from the picture and sound border."""
+        self.edit("Move track", lambda tl: ops.move_track(tl, track_id, index))
 
     # ---- timelines
     def new_timeline(self, tl: Timeline) -> None:
@@ -689,6 +699,10 @@ class TimelineController(QObject):
     def set_follow(self, mode: str) -> None:
         self.follow = mode
         self.follow_changed.emit()
+
+
+def _marker_fields(m: Marker) -> dict:
+    return {"frame": m.frame, "name": m.name, "note": m.note, "color": m.color, "duration": m.duration}
 
 
 def _count(n: int, word: str) -> str:

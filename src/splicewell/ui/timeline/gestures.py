@@ -266,27 +266,24 @@ class MoveClips(Gesture):
         self.use_points(self.ids)
         self.kinds = [t for t in self.base.tracks if t.kind == self.hit.row.track.kind]
         self.home = next(i for i, t in enumerate(self.kinds) if t.id == self.hit.row.track.id)
-        self.data = None
         self.last = None
 
-    def _dtrack(self) -> tuple[int, int]:
-        """(tracks to move by, tracks to add first)"""
+    def _dtrack(self) -> int:
+        """Tracks to move by, away from the line between picture and sound. One past the last adds a track."""
         kind = self.hit.row.track.kind
         row = self.view.row_at(self.pos.y())
         if row is not None and row.track.kind == kind:
             for i, t in enumerate(self.preview_kinds()):
                 if t.id == row.track.id:
-                    return i - self.home, max(0, i - len(self.kinds) + 1)
+                    return min(i, len(self.kinds)) - self.home
         zone = self.view.zone(self.pos.y())
         if (zone == "above" and kind == "video") or (zone == "below" and kind == "audio"):
-            return len(self.kinds) - self.home, 1
+            return len(self.kinds) - self.home
         if kind == "video" and (row is None or row.track.kind == "subtitle") and zone != "middle":
-            return (len(self.kinds) - 1 - self.home, 0) if zone != "below" else (-self.home, 0)
+            return len(self.kinds) - 1 - self.home if zone != "below" else -self.home
         if kind == "audio" and zone == "above":
-            return -self.home, 0
-        if row is not None and row.track.kind != kind:
-            return (-self.home, 0)
-        return (0, 0)
+            return -self.home
+        return -self.home if row is not None and row.track.kind != kind else 0
 
     def preview_kinds(self):
         tl = self.preview or self.base
@@ -299,25 +296,24 @@ class MoveClips(Gesture):
         d = max(self.snap_delta(self.df, self.edges), -self.first)
         if self.snap is not None and not any(e + d == self.snap for e in self.edges):
             self.snap = None
-        dt, extra = self._dtrack()
+        dt = self._dtrack()
         copy = bool(self.mods & Mod.AltModifier)
         insert = bool(self.mods & Mod.ControlModifier)
-        state = (d, dt, extra, copy, insert)
+        state = (d, dt, copy, insert)
         if state != self.last:
             self.last = state
-            tl, kind = self.base, self.hit.row.track.kind
-            for _ in range(extra):
-                tl = ops.add_track(tl, kind)
-            linked = self.session.linked_selection
             if copy:
-                if self.data is None:
-                    self.data = ops.copy_clips(self.base, self.ids)
-                self.preview = ops.paste(tl, self.data, self.first + d, dt)
+                self.preview = ops.duplicate(self.base, self.ids, self.first + d, dt)
             elif d or dt:
-                self.preview = ops.move_clips(tl, self.ids, d, dt, linked=linked, mode="insert" if insert else "overwrite")
+                ids, linked = self.ids, self.session.linked_selection
+                if dt and linked:
+                    # Only the kind that was grabbed changes tracks. What is linked to it follows in time.
+                    kind = self.hit.row.track.kind
+                    same = {c.id for t in self.base.tracks if t.kind == kind for c in t.clips if c.id in ids}
+                    if self.ctrl.with_links(same) >= ids:
+                        ids = same
+                self.preview = ops.move_clips(self.base, ids, d, dt, linked=linked, mode="insert" if insert else "overwrite")
             else:
-                self.preview = self.base
-            if extra and self.preview is tl:
                 self.preview = self.base
         self.label = "Duplicate clip" if copy else ("Move and insert clip" if insert else "Move clip")
         found = self.preview.find_clip(self.hit.clip.id)
@@ -380,7 +376,7 @@ class Trim(Gesture):
             d = -at
         if self.snap is not None and at + d != self.snap:
             self.snap = None
-        self.preview = ops.trim(self.base, c.id, self.edge, d, ripple=self.ripple, linked=self.session.linked_selection) if d else self.base
+        self.preview = ops.trim(self.base, c.id, self.edge, d, ripple=self.ripple, linked=self.session.linked_selection, source_len=self.session.project) if d else self.base
         found = self.preview.find_clip(c.id)
         new = found[1] if found else c
         self.tip = [signed((new.duration - c.duration) * (-1 if self.edge == "in" else 1), self.base),
@@ -419,7 +415,7 @@ class Roll(Gesture):
         d = min(max(want, -self.lo), self.hi)
         if d != want:
             self.snap = None
-        self.preview = ops.roll(self.base, self.a.id, self.b.id, d, linked=self.session.linked_selection) if d else self.base
+        self.preview = ops.roll(self.base, self.a.id, self.b.id, d, linked=self.session.linked_selection, source_len=self.session.project) if d else self.base
         self.tip = [signed(d, self.base), f"Left {short_tc(self.a.duration + d, self.base)}, right {short_tc(self.b.duration - d, self.base)}"]
         if d != want:
             self.tip.append("No more footage" if min(self.lo, self.hi) < min(self.a.duration, self.b.duration) - 1 else "Limit reached")
@@ -457,7 +453,7 @@ class Slip(Gesture):
         if self.tail is not None:
             d = min(d, self.tail)
         self.d = d
-        self.preview = ops.slip(self.base, self.clip.id, d, linked=self.session.linked_selection) if d else self.base
+        self.preview = ops.slip(self.base, self.clip.id, d, linked=self.session.linked_selection, source_len=self.session.project) if d else self.base
         found = self.preview.find_clip(self.clip.id)
         src = found[1].source_in if found else self.clip.source_in
         self.tip = [signed(d, self.base), f"Source starts at {format_tc(round(src * self.base.fps), self.base.fps)}"]
@@ -523,7 +519,7 @@ class Slide(Gesture):
             d = min(d, self.hi)
         if d != want:
             self.snap = None
-        self.preview = ops.slide(self.base, self.clip.id, d, linked=self.session.linked_selection) if d else self.base
+        self.preview = ops.slide(self.base, self.clip.id, d, linked=self.session.linked_selection, source_len=self.session.project) if d else self.base
         self.tip = [signed(d, self.base), format_tc(self.clip.start + d, self.base.fps, self.base.drop_frame)]
         if d != want:
             self.tip.append("Limit reached")
@@ -716,7 +712,7 @@ class MarkerDrag(Gesture):
             self.tip = [format_tc(new.frame, self.base.fps, self.base.drop_frame)]
         if m.name:
             self.tip.append(m.name)
-        self.preview = ops.update_marker(self.base, new)
+        self.preview = ops.update_marker(self.base, m.id, frame=new.frame, duration=new.duration)
 
     def click(self) -> None:
         self.session.set_playhead(self.marker.frame)
