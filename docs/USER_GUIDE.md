@@ -66,11 +66,21 @@ holding Alt while you click one, or for good with **Clip > Unlink**.
 | Shorten or lengthen a clip | Drag its edge |
 | Shorten it to the playhead and close the gap | **Q** for the start, **W** for the end |
 | Remove a clip and close the gap | Select it and press **Delete** |
+| Join two halves you cut by mistake | Select one and press **Ctrl+J** |
 | Remove a clip and leave a gap | Select it and press **Backspace** (the key marked delete on a Mac) |
 | Move a clip | Drag it. Hold Ctrl to push the others aside instead of covering them |
 | Copy a clip | Hold Alt and drag it |
 | Remove a stretch of time | Mark it with **I** and **O**, then **Mark > Extract range, close the gap** |
 | Show another part of a clip without moving it | Slip tool (**Y**), then drag inside the clip |
+
+Deleting a title or a cutaway that lies over another shot never takes anything out of that shot, so its space stays open.
+
+Music that you drop together with clips goes on a sound track of its own under them.
+
+To treat several clips as one, select them and use **Clip > New compound clip**. Double-click it to work on what is inside, and use the
+arrow beside the timeline's name to come back out.
+
+**F** opens the picture at the playhead in the Source tab, at the same frame.
 
 Clips snap to each other, to the playhead and to markers. **N** turns that off and on, and holding Shift while you drag does the
 opposite for a moment. Every step can be undone with **Ctrl+Z**, up to 500 steps back.
@@ -82,7 +92,8 @@ step one frame, and up and down jump from cut to cut. Press **M** to leave a mar
 
 They are all in the **Effects** tab next to the Library. Move the mouse over one to see what it does.
 
-* Drag a **title** or a **generator** to an empty picture track above your clip. Write the text and set its look in the Inspector.
+* Drag a **title** or a **generator** to an empty picture track above your clip. Or press **Ctrl+Shift+T** to
+  put a title at the playhead and start typing. Set its look in the Inspector. Double-click a title to change its words.
 * Drag an **effect** onto a clip, or select the clip and double-click the effect. It appears in the Inspector under **Effects**, where you
   can change its settings, switch it off, move it up or down, or remove it. Effects work from top to bottom.
 * Drag a **transition** onto a cut, or put the playhead there and press **Ctrl+T** for a cross dissolve. A transition needs some

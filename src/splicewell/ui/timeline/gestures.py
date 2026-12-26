@@ -125,8 +125,13 @@ class Gesture:
             pts.add(self.session.playhead)
         self._points = sorted(pts)
 
+    @property
+    def snaps(self) -> bool:
+        """Snapping as it is set, or the opposite while Shift is held."""
+        return self.session.snapping != bool(self.mods & Mod.ShiftModifier)
+
     def nearest_point(self, frame: float) -> tuple[int | None, float]:
-        if not self.session.snapping or not self._points:
+        if not self.snaps or not self._points:
             return None, 0
         i = bisect_left(self._points, frame)
         best = min(self._points[max(0, i - 1) : i + 1], key=lambda q: abs(q - frame))
@@ -156,10 +161,15 @@ class Scrub(Gesture):
         self.use_points(playhead=False)
         self.drag()
 
+    @property
+    def snaps(self) -> bool:
+        """The playhead moves freely, and catches on edges only with Shift."""
+        return bool(self.mods & Mod.ShiftModifier)
+
     def drag(self) -> None:
         f = self.view.frame_at(max(self.pos.x(), 0))
         self.snap = None
-        if self.session.snapping and self.mods & Mod.ShiftModifier:
+        if self.snaps:
             pt, _ = self.nearest_point(self.view.xf(self.pos.x()))
             if pt is not None:
                 f = self.snap = pt

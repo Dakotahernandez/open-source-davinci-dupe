@@ -843,3 +843,13 @@ def test_a_mixed_lot_suggests_its_most_used_format(qtbot, monkeypatch):
     monkeypatch.setattr(timeline_panel.MatchDialog, "exec", lambda _s: True)
     got = d.w._match_first(lot)
     assert (got["width"], got["height"], got["fps"]) == (1920, 1080, 30)
+
+
+def test_shift_flips_snapping_during_a_drag(d):
+    d.drag(d.at(110), d.at(130))  # leaves a gap at 96..116
+    d.drag(d.at(130), d.at(111), SHIFT)  # one frame from touching
+    assert d.spans()[2] == (97, 145)
+    d.s.undo()
+    d.do("timeline.snap")
+    d.drag(d.at(130), d.at(111), SHIFT)
+    assert d.spans()[2] == (96, 144)
