@@ -446,3 +446,13 @@ def test_dragging_a_card_to_another_place(panel, s):
     assert st._mark == 2 and st._line.isVisible()
     st._cards[0].header.drag_done.emit(end)
     assert [e.type for e in clip(s, c.id).effects] == ["blur.gaussian", "color.exposure"] and not st._line.isVisible()
+
+
+def test_a_still_has_a_length_but_no_speed(panel, s):
+    c = media(s, 1)
+    s.apply("x", lambda p: replace(p, media=tuple(replace(m, kind="image") for m in p.media)))
+    s.set_selection({c.id})
+    sec = panel.pages["video"].speed
+    assert sec.length.isVisible() and not sec.speed.isVisible() and not sec.reverse.isVisible()
+    sec.length._edited(0, 100, True)
+    assert (clip(s, c.id).duration, clip(s, c.id).speed) == (100, 1.0)

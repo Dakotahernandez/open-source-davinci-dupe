@@ -55,13 +55,13 @@ def write_speed(tl: Timeline, i: str, v: Any, ripple: bool) -> Timeline:
     return ops.set_speed(tl, i, v, ripple)
 
 
-def write_duration(tl: Timeline, i: str, v: Any, ripple: bool) -> Timeline:
+def write_duration(tl: Timeline, i: str, v: Any, ripple: bool, still: bool = False) -> Timeline:
     """Footage is sped up or slowed down to last this long. Titles and stills are simply trimmed."""
     _t, c = find_owner(tl, i)
     v = max(1, int(v))
     if not isinstance(c, Clip) or v == c.duration:
         return tl
-    if c.kind not in ("media", "compound"):
+    if still or c.kind not in ("media", "compound"):
         return ops.trim(tl, i, "out", v - c.duration, ripple=ripple)
     if isinstance(c.speed, Animated):
         k = c.duration / v
@@ -85,7 +85,7 @@ class SpeedSection(Section):
         self.binding = OpBinding(s, ids, ("speed",), lambda tl, i, v: write_speed(tl, i, v, self.ripple), "Speed")
         self.speed = self.add(ParamRow(s, SPEED, self.binding, soft=(-10.0, 10.0), slider=False))
         self.length = self.add(ParamRow(s, frames("duration", "Length", "Changes the speed so that the same footage lasts this long", lo=1),
-                                        OpBinding(s, ids, ("duration",), lambda tl, i, v: write_duration(tl, i, v, self.ripple)),
+                                        OpBinding(s, ids, ("duration",), lambda tl, i, v: write_duration(tl, i, v, self.ripple, self.is_still(i))),
                                         make=time_field(s), resettable=False))
         self.reverse = BoolField()
         self.reverse.edited.connect(self._reverse)
@@ -95,16 +95,32 @@ class SpeedSection(Section):
         push.edited.connect(self._set_ripple)
         self.add(PlainRow(s, "Backwards", self.reverse, stretch=False, on_refresh=self._show))
         self.add(PlainRow(s, "Ramp", self.ramp))
-        self.add(PlainRow(s, "Push later clips", push, stretch=False, tooltip="Clips after this one move when its length changes"))
+        self.push_row = self.add(PlainRow(s, "Push later clips", push, stretch=False, tooltip="Clips after this one move when its length changes"))
         if sound:
             self.add(ParamRow(s, PITCH, page.bind("sound", "audio", "preserve_pitch")))
         else:
             self.add(ParamRow(s, RETIME, page.bind("picture", "retime_quality")))
+        self.moving = [w for w in (self.rows.itemAt(i).widget() for i in range(self.rows.count())) if w not in (self.length, self.push_row)]
         self.reset_requested.connect(lambda: self._apply("Reset speed", lambda _p: 1.0))
 
     def _set_ripple(self, on: bool, _done: bool) -> None:
         self.ripple = on
         QSettings().setValue("inspector/ripple_speed", on)
+
+    def is_still(self, clip_id: str) -> bool:
+        _t, c = find_owner(self.page.session.timeline, clip_id)
+        item = self.page.session.project.media_item(c.media_id) if isinstance(c, Clip) else None
+        return item is not None and item.kind == "image"
+
+    def retarget(self) -> None:
+        """A still picture has a length but no speed."""
+        ids = self.page.t.retime
+        self.setVisible(bool(ids))
+        still = bool(ids) and all(self.is_still(i) for i in ids)
+        self.set_title("Length" if still else "Speed")
+        self.reset_button.setVisible(not still)
+        for w in self.moving:
+            w.setVisible(not still)
 
     def _show(self) -> None:
         speeds = [p for p, _f in self.binding.items()]
@@ -118,7 +134,7 @@ class SpeedSection(Section):
         def go(tl):
             for i in ids:
                 _t, c = find_owner(tl, i)
-                if isinstance(c, Clip):
+                if isinstance(c, Clip) and not self.is_still(i):
                     tl = ops.set_speed(tl, i, fn(c), self.ripple)
             return tl
 
@@ -177,7 +193,7 @@ class VideoPage(Page):
         self.speed = self.add(SpeedSection(self, sound=False))
 
     def retarget(self) -> None:
-        self.speed.setVisible(bool(self.t.retime))
+        self.speed.retarget()
 
     def _each(self, label: str, fn) -> None:
         ids = self.t.picture
@@ -232,7 +248,7 @@ class AudioPage(Page):
         self.stack = self.add(EffectStack(self.session, self.services, lambda: self.t.sound, sound=True))
 
     def retarget(self) -> None:
-        self.speed.setVisible(bool(self.t.retime))
+        self.speed.retarget()
         n = 0
         for i in self.t.sound:
             _t, c = find_owner(self.session.timeline, i)
