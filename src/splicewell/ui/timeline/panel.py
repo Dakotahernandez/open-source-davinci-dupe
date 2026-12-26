@@ -216,6 +216,7 @@ class TimelinePanel(QWidget):
 
     def _playing(self, on) -> None:
         self.canvas.playing = bool(on)
+        self.headers.show_meters(bool(on))
 
     # ---- placing clips
     def _match_first(self, items) -> dict | None:
@@ -228,7 +229,18 @@ class TimelinePanel(QWidget):
         """Files dropped from the desktop: import them, then place them where they were dropped."""
         from ..library.importer import import_files
 
-        import_files(self.session, self.services, paths)
+        tid = self.session.timeline_id
+
+        def place(ids) -> None:
+            tl = self.session.timeline
+            items = [m for m in (self.session.project.media_item(i) for i in ids) if m]
+            if tl is None or tl.id != tid or not items:
+                return
+            # tracks as they are now, since the import ran on while the person worked
+            spots = {k: v if v in (None, "new") else tl.track(v.id) for k, v in where.items() if k in ("video", "audio")}
+            self.canvas.place_items(items, {**where, **spots})
+
+        import_files(self.session, self.services, paths, done=place)
 
 
 def create(session, services) -> QWidget:

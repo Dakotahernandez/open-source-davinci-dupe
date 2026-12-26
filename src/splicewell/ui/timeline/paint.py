@@ -194,6 +194,8 @@ class ClipPainter(QObject):
         self._tiles: OrderedDict[tuple, tuple[tuple, set[str], QPixmap]] = OrderedDict()
         self._older: dict[str, tuple[Track, float, int]] = {}  # track id -> track, zoom and height last drawn in full
         self._deadline = 0.0
+        self._gaps = self._refine = False
+        self._made = 0
         self._more = QTimer(self)
         self._more.setSingleShot(True)
         self._more.setInterval(1)
@@ -236,6 +238,10 @@ class ClipPainter(QObject):
     def begin(self, budget: float | None = BUDGET) -> None:
         """Start a repaint. New tiles stop when ``budget`` seconds are used; None draws everything."""
         self._deadline = perf_counter() + budget if budget is not None else float("inf")
+        # Tiles that are not there at all come before those that only wait for better thumbnails.
+        self._refine = not self._gaps
+        self._gaps = False
+        self._made = 0
         if self._stale:
             for key in [k for k, t in self._tiles.items() if t[1] & self._stale]:
                 sig, want, pm, _old = self._tiles[key]
@@ -259,17 +265,20 @@ class ClipPainter(QObject):
             sig = (clips, trans, gone, tuple(self._media.get(c.media_id) for c in clips))
             key = (t.id, i, v.ppf, row.h, dpr)
             hit = self._tiles.get(key)
-            if hit is not None and _same(hit[0], sig) and not hit[3]:
+            fresh = hit is not None and _same(hit[0], sig)
+            if fresh and not hit[3]:
                 self._tiles.move_to_end(key)
                 p.drawPixmap(i * TILE - sx, y, hit[2])
-            elif perf_counter() < self._deadline:
+            elif (perf_counter() < self._deadline or not self._made) and (self._refine or not fresh):
+                self._made += 1
                 p.drawPixmap(i * TILE - sx, y, self._tile(key, sig, row, i, dpr))
             else:  # out of time: something close now, the real thing in the next repaint
                 whole = False
                 self._more.start()
-                if hit is not None and _same(hit[0], sig):
+                if fresh:
                     p.drawPixmap(i * TILE - sx, y, hit[2])
                 else:
+                    self._gaps = True
                     self._rough(p, row, clips, QRect(i * TILE - sx, y, TILE, row.h), dpr)
         if whole and x1 - x0 >= v.width:
             self._older[t.id] = (t, v.ppf, row.h)

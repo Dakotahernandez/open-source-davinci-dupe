@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+import math
+
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QLineEdit, QToolTip, QWidget
 
@@ -10,6 +12,7 @@ from ...model.timecode import format_tc, parse_tc
 from ..icons import pixmap
 from ..theme import TAGS, C, color
 from .canvas import RULER
+from .paint import gain_to_pos
 from .view import Row, clamp_height
 
 WIDTH = 196
@@ -78,6 +81,10 @@ class TrackHeaders(QWidget):
         self.hot: tuple[str, str] = ("", "")  # (track id or zone, part)
         self._drag: dict | None = None
         self._editor: QLineEdit | None = None
+        self._levels: dict[str, tuple[float, float]] = {}
+        self._meters = QTimer(self)
+        self._meters.setInterval(40)
+        self._meters.timeout.connect(self._read_meters)
         self.view.changed.connect(self.update)
         ctrl.targets_changed.connect(self.update)
         self.session.timeline_changed.connect(lambda _i: self.time.show_playhead())
@@ -97,8 +104,8 @@ class TrackHeaders(QWidget):
         if two:
             x, iy = 38, y + 26 + max(0, min((row.h - 46) // 2, 4))
         else:
-            x, iy = WIDTH - 8 - len(names) * (ICON + 3), cy - ICON // 2
-        right = WIDTH - 8 if two else x - 4
+            x, iy = WIDTH - 11 - len(names) * (ICON + 3), cy - ICON // 2
+        right = WIDTH - 12 if two else x - 4
         for n in names:
             out[n] = QRect(x, iy, ICON, ICON)
             x += ICON + (6 if two else 3)
@@ -130,6 +137,28 @@ class TrackHeaders(QWidget):
             if rect.adjusted(-1, -1, 1, 1).contains(pos):
                 return row, name
         return row, "body"
+
+    # ---- sound levels while playing
+    def show_meters(self, on: bool) -> None:
+        if on:
+            self._meters.start()
+        else:
+            self._meters.stop()
+            self._levels = {}
+            self.update()
+
+    def _read_meters(self) -> None:
+        now = getattr(getattr(self.ctrl.services, "mixer", None), "meters", None) or {}
+        levels = {}
+        for t in self.view.rows:
+            tid = t.track.id
+            if t.track.kind == "audio":
+                old = self._levels.get(tid, (0.0, 0.0))
+                peak = now.get(tid, (0.0, 0.0))
+                levels[tid] = tuple(max(gain_to_pos(20 * math.log10(max(x, 1e-6))), o - 0.05) for x, o in zip(peak[:2], old, strict=True))
+        if levels != self._levels:
+            self._levels = levels
+            self.update(self.width() - 10, RULER, 10, self.height() - RULER)
 
     # ---- painting
     def paintEvent(self, _e) -> None:
@@ -193,6 +222,14 @@ class TrackHeaders(QWidget):
                 p.drawRoundedRect(QRectF(rect), 3, 3)
             p.drawPixmap(rect.topLeft() + QPoint(1, 1), pixmap(ic, 16, C[tone if active else ("text_dim" if hot else "text_faint")]))
         p.restore()
+        for i, level in enumerate(self._levels.get(t.id, ())):
+            h = row.h - 5
+            n = round(h * min(level, 1.0))
+            loud = gain_to_pos(-6)
+            for a, b, tone in ((0.0, loud, "ok"), (loud, gain_to_pos(0), "accent"), (gain_to_pos(0), 1.0, "danger")):
+                lo, hi = round(h * a), min(n, round(h * b))
+                if hi > lo:
+                    p.fillRect(QRect(self.width() - 9 + i * 4, y + 2 + h - hi, 3, hi - lo), color(tone))
 
     @staticmethod
     def _state(t, part: str) -> tuple[str, bool, str]:
