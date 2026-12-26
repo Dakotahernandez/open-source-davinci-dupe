@@ -131,6 +131,7 @@ class VideoReader:
         """Drop the waiting pictures but keep the file open. The next picture needs a seek."""
         self._buf.clear()
         self._it = None
+        self.ctx.flush_buffers()  # else the decoder keeps their memory for itself
         self._keep = self._normal
 
     # ---- packets to pictures

@@ -25,8 +25,11 @@ class Watch(logging.Handler):
         self.bad: list[str] = []
         self.now = ""
         self.opened: set[str] = set()
-        self.timer = QTimer(interval=5)
-        self.timer.timeout.connect(self.put_away)
+        self.on = False
+
+    def start(self):
+        self.on = True
+        QTimer.singleShot(5, self.put_away)
 
     def emit(self, r):
         self.bad.append(f"{self.now}: {r.getMessage()} {r.exc_info[1]!r}" if r.exc_info else f"{self.now}: {r.getMessage()}")
@@ -37,6 +40,9 @@ class Watch(logging.Handler):
         self.bad.append(f"{self.now}: " + "".join(traceback.format_exception(kind, e, tb)[-4:]))
 
     def put_away(self):
+        if not self.on:
+            return
+        QTimer.singleShot(5, self.put_away)  # first, since what closes here may open another and wait for it
         pop = QApplication.activePopupWidget()
         if isinstance(pop, QMenu):
             pop.close()
@@ -108,7 +114,7 @@ def test_every_command(window, media, state, monkeypatch):
     s, a, watch = window.session, window.services.actions, Watch()
     monkeypatch.setattr(sys, "excepthook", watch.hook)
     logging.getLogger("splicewell").addHandler(watch)
-    watch.timer.start()
+    watch.start()
     project = make(media)
 
     def reset():
@@ -130,7 +136,7 @@ def test_every_command(window, media, state, monkeypatch):
                 if id in SKIP or (page == "grade" and not id.startswith(("grade.", "key.", "view."))):
                     continue
                 reset()
-                watch.now = f"{page} {id}"; print(f"{time.monotonic():.2f}", id, flush=True)
+                watch.now = f"{page} {id}"
                 spin(0)
                 if a[id].isEnabled():
                     a.trigger(id)
@@ -148,7 +154,7 @@ def test_every_command(window, media, state, monkeypatch):
         assert ran > 20
         assert not watch.bad, "\n".join(watch.bad)
     finally:
-        watch.timer.stop()
+        watch.on = False
         logging.getLogger("splicewell").removeHandler(watch)
         window.services.player.pause()
         s.open_project(new_project())
