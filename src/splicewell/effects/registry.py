@@ -63,12 +63,19 @@ class GpuPass:
       load0(px), samp0(uv)   the effect's original input, in any pass
       load_b(px), samp_b(uv) the second picture, for transitions
       p.<param id>    params: float/int/bool/choice index as f32, point vec2f, color vec4f
-      ctx.size vec2f, ctx.scale, ctx.time, ctx.frame, ctx.progress
-      tab(name)       see ``tables`` below: ``tab_<name>(i: i32) -> f32``
+                      (text, file, font, curve and data params are not passed: use ``tables``)
+      ctx.size vec2f  the effect's full size in pixels, the same in every pass
+      ctx.out, ctx.tex vec2f   sizes of this pass's output and of its input
+      ctx.scale, ctx.time, ctx.frame, ctx.progress, ctx.duration, ctx.fps, ctx.seed, ctx.pass_index
+      tab(name)       see ``tables`` below: ``tab_<name>(i: i32) -> f32``, clamped to the ends
+    ``uv`` and ``px`` belong to the output. When a pass has another size than its input, read with
+    samp(uv). A matte returns its value in the red channel. Loops with samp need no derivatives.
     """
 
     code: str
-    scale: float = 1.0  # output size relative to the input (0.5 for a half-size pass)
+    # This pass's output size relative to the effect's own size: (0.5, 0.5, 1.0) works at half size
+    # and returns full size. The last pass is always full size.
+    scale: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
