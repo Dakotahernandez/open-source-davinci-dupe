@@ -916,9 +916,10 @@ class TimelineCanvas(QWidget):
             d["boxes"], d["frame"] = [(y, row.h, at - a, at + b, True)], at
             d["tip"] = [d["name"] or e.name]
             return True
-        if e.category in ("generator", "title"):
-            if t.kind != "video":
-                d["tip"] = ["Drop it on a picture track"]
+        if e.category in ("generator", "title", "audio_generator"):
+            sound = e.category == "audio_generator"
+            if t.kind != ("audio" if sound else "video"):
+                d["tip"] = ["Drop it on a sound track" if sound else "Drop it on a picture track"]
                 return False
             pts = {0, self.session.playhead, *ops.snap_points(self.session.timeline, set())} if self.session.snapping else set()
             near = min(pts, key=lambda q: abs(q - f), default=None)

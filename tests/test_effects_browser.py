@@ -273,12 +273,20 @@ def test_sound_generators_go_on_a_sound_track(session):
     assert not apply_effect(session, "audio.tone", frame=0, track_id=session.timeline.video_tracks()[0].id)
 
 
-def test_a_look_dropped_on_the_timeline(session):
+def test_drops_of_looks_and_sounds_on_the_timeline(panel, session):
     from splicewell.ui.timeline.controller import TimelineController
 
     c = TimelineController.__new__(TimelineController)
     c.session = session
-    t = session.timeline.video_tracks()[1]
-    assert c.drop_effect("generator.particles@snow", t, 12, 5)
+
+    def drop(find, track):
+        panel.search.setText(find)
+        d = json.loads(bytes(panel.model.mimeData([panel.model.index(0)]).data(MIME)))
+        return c.drop_effect(d["type"], track, 12, 5, d["params"], d["name"])
+
+    assert drop("snow", session.timeline.video_tracks()[1])
     clip = session.timeline.video_tracks()[1].clips[0]
     assert clip.start == 12 and clip.name == "Snow" and clip.generator.params["count"] == 420
+    assert not drop("test tone", session.timeline.video_tracks()[1])
+    assert drop("test tone", session.timeline.audio_tracks()[1])
+    assert session.timeline.audio_tracks()[1].clips[0].kind == "generator"

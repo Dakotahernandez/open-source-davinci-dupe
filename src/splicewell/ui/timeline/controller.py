@@ -603,11 +603,11 @@ class TimelineController(QObject):
         if d.category == "transition":
             cut = self.cut_near(frame, [track], reach)
             return bool(cut) and self.edit("Add transition", lambda tl: self.put_transition(tl, type_id, cut[1], cut[2], self.transition_frames, params))
-        if d.category in ("generator", "title"):
-            if track.kind != "video":
+        if d.category in ("generator", "title", "audio_generator"):
+            if track.kind != ("audio" if d.category == "audio_generator" else "video"):
                 return False
-            clip = Clip(new_id(), d.category, name, frame, self.second * 5, generator=EffectInstance(type_id, params))
-            return self._edit_and_select(f"Add {d.category}", lambda tl: ops.overwrite(tl, {track.id: [clip]}, frame))
+            clip = Clip(new_id(), d.category.removeprefix("audio_"), name, frame, self.second * 5, generator=EffectInstance(type_id, params))
+            return self._edit_and_select(f"Add {name.lower()}", lambda tl: ops.overwrite(tl, {track.id: [clip]}, frame))
         clip = next((c for c in track.clips if c.start <= frame < c.end), None)
         if clip is None or (d.category in AUDIO_CATEGORIES) != (track.kind == "audio") or d.category == "matte":
             return False
