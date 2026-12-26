@@ -541,6 +541,7 @@ class MainWindow(QMainWindow):
             self._closing = True
             self._remember()
             self.documents.close()
+            self.hide()  # a frame that is still being drawn can take a while to end, and nobody needs to watch that
             self.services.close()
         super().closeEvent(e)
 
