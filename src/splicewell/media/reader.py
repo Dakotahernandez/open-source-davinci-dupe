@@ -109,6 +109,14 @@ class VideoReader:
         self._pts: list[int] = []  # packet times seen since the last seek, sorted
         self._lost: set[int] = set()  # pictures that do not come out even when decoded in full
 
+    @property
+    def weight(self) -> int:
+        """About how many bytes the decoder holds: the pictures it refers back to and one for each thread."""
+        fmt = self.ctx.pix_fmt or ""
+        deep = 2 if any(d in fmt for d in ("10", "12", "16", "p010")) else 1
+        chroma = 3 if "444" in fmt or "rgb" in fmt or "gbr" in fmt else 2 if "422" in fmt else 1.5
+        return int(self.ctx.width * self.ctx.height * chroma * deep * (8 + self.ctx.thread_count))
+
     def close(self) -> None:
         self._buf.clear()
         self._it = None
@@ -632,9 +640,27 @@ class MediaSource:
             self._left(path, time)
             if not self._closed and gen == self._gen.get(path, 0) and self._open <= self._max_open:
                 self._idle.setdefault(path, []).append(reader)
-                return
-            self._open -= 1
-        reader.close()
+                doomed = self._too_heavy(reader)
+            else:
+                self._open -= 1
+                doomed = [reader]
+        for r in doomed:
+            r.close()
+
+    def _too_heavy(self, keep) -> list:
+        """Idle readers to close, oldest first, so that decoders of large pictures do not fill the memory."""
+        idle = sorted(((r.used, p, r) for p, rs in self._idle.items() for r in rs if r is not keep), key=lambda x: x[0])
+        total = getattr(keep, "weight", 0) + sum(getattr(r, "weight", 0) for _, _, r in idle)
+        out = []
+        for _, p, r in idle:
+            if total <= max(self._limit, 256 * 1024 * 1024):
+                break
+            if w := getattr(r, "weight", 0):
+                self._idle[p].remove(r)
+                self._open -= 1
+                total -= w
+                out.append(r)
+        return out
 
     # ---- ahead of time
     def prefetch(self, path: str, kind: str, times, max_size: tuple[int, int] | None = None) -> None:

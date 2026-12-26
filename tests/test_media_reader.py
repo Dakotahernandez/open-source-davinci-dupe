@@ -391,3 +391,21 @@ def test_missing_and_replaced_files(clips, tmp_path):
 def test_hardware_setting_falls_back(clips):
     s = MediaSource(hwaccel="cuda")
     assert read_number(s.picture_u8(str(clips["a"]), "video", Fraction(7, 24))) == 7
+
+
+def test_decoders_of_large_pictures_are_not_all_kept_open(clips):
+    """Each open decoder holds many pictures, which are not in the picture cache's own count."""
+    s = MediaSource(256 << 20)
+    path = str(clips["a"])
+    readers = [s._take(path, "video", Fraction(0)) for _ in range(3)]
+    assert 0 < readers[0].weight < 64 << 20
+    for i, r in enumerate(readers):
+        r.used = i
+    type(readers[0]).weight, real = property(lambda r: 200 << 20), type(readers[0]).weight
+    try:
+        for r in readers:
+            s._give(path, "video", r, 0, Fraction(0))
+        assert s._idle[path] == [readers[2]] and s._open == 1
+    finally:
+        type(readers[0]).weight = real
+        s.close()
