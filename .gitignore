@@ -3,10 +3,20 @@ color_cycle_4k.mp4
 *.mp4
 .DS_Store
 
-media/
-media/*.mp4
-media/*.mov
-media/*.mkv
-media/*.png
-media/*.jpg
-media/*.webm
+/media/
+/media/*.mp4
+/media/*.mov
+/media/*.mkv
+/media/*.png
+/media/*.jpg
+/media/*.webm
+
+# Splicewell editor
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.venv/
