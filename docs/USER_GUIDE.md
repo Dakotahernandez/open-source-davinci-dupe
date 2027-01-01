@@ -35,7 +35,7 @@ Drag the gaps between panels to resize them. **View > Reset layout of this page*
 of your footage. You can change the size later with **Timeline > Timeline settings**.
 
 Save with **File > Save**. Every save keeps the one before it, and **File > Earlier versions** brings one back. In between, Splicewell puts a safety
-copy of unsaved work aside once a minute. If the app or the computer stops suddenly, it offers you that copy at the next start.
+copy of unsaved work aside a few seconds after each change. If the app or the computer stops suddenly, it offers you that copy at the next start.
 
 A project file does not contain your clips. It remembers where they are. To move a project to another computer or put it
 away, use **File > Collect project and media**, which copies everything into one folder.

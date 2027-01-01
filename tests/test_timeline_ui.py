@@ -534,6 +534,11 @@ def test_dialogs(qtbot):
     tall = item("tall", fps=Fraction(30), size=(1080, 1920))
     assert D.match_fields(tall, tl) == {"width": 1080, "height": 1920, "fps": Fraction(30), "drop_frame": False}
     assert D.match_fields(item("same"), tl) is None
+    small = item("small", fps=Fraction(30), size=(tl.width // 2, tl.height // 2))
+    assert D.match_fields(small, tl) == {"width": tl.width, "height": tl.height, "fps": Fraction(30), "drop_frame": False}
+    turned = item("phone", fps=Fraction(30), size=(1080, 1920))
+    turned = replace(turned, video=replace(turned.video, rotation=90))
+    assert D.match_fields(turned, tl)["height"] == 1920, "the size in the library already counts the turn"
 
 
 def test_speed_and_compound(d):

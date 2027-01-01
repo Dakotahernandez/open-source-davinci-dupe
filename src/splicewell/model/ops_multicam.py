@@ -181,8 +181,6 @@ def make_multicam(project: Project, media_ids: Sequence[str], offsets: Sequence[
         width, height, fps, rate = like.width, like.height, like.fps, like.sample_rate
     else:
         width, height = (info.width, info.height) if info else (1920, 1080)
-        if info and info.rotation % 180:
-            width, height = height, width
         fps, rate = info.fps if info else Fraction(24), 48000
     videos, audios = [], []
     for i, (m, o) in enumerate(zip(items, offs, strict=True)):

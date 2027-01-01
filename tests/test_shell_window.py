@@ -105,6 +105,13 @@ def test_autosave_and_recovery(home, qtbot):
         w.close()
 
 
+def test_a_change_is_kept_within_seconds(window, qtbot):
+    window.services.settings.set("autosave.seconds", 1)
+    for n in ("one", "two"):
+        rename(window, n)
+        qtbot.waitUntil(lambda: window.documents._kept is window.session.project, timeout=5000)
+
+
 def test_damaged_file_opens_the_newest_backup(window, home, monkeypatch):
     f = home / "d.splicewell"
     for n in ("one", "two"):
@@ -183,17 +190,17 @@ def test_settings_file_is_forgiving(tmp_path):
     from splicewell.config import Settings
 
     f = tmp_path / "settings.json"
-    f.write_text(json.dumps({"autosave.seconds": 1, "autosave.on": "yes", "from.the.future": 3}))
+    f.write_text(json.dumps({"autosave.seconds": 0, "autosave.on": "yes", "from.the.future": 3}))
     s = Settings(f)
-    assert s["autosave.seconds"] == 10 and s["autosave.on"] is True
+    assert s["autosave.seconds"] == 1 and s["autosave.on"] is True
     seen = []
     s.on_change(lambda k, v: seen.append((k, v)))
     s.set("autosave.seconds", 90)
     s.reset("autosave.")
-    assert seen == [("autosave.seconds", 90), ("autosave.seconds", 60)]
+    assert seen == [("autosave.seconds", 90), ("autosave.seconds", 3)]
     assert json.loads(f.read_text())["from.the.future"] == 3
     f.write_text("{oops")
-    assert Settings(f)["autosave.seconds"] == 60
+    assert Settings(f)["autosave.seconds"] == 3
 
 
 def test_two_windows_keep_each_others_settings(tmp_path):

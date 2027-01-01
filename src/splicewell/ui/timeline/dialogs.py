@@ -325,18 +325,19 @@ class MarkerDialog(QDialog):
 class MatchDialog(QDialog):
     """Asked when the first clip does not fit an empty timeline."""
 
-    def __init__(self, item, tl: Timeline, parent: QWidget | None = None):
+    def __init__(self, item, tl: Timeline, parent: QWidget | None = None, fields: dict | None = None):
         super().__init__(parent)
-        v = item.video
+        v, to = item.video, fields or match_fields(item, tl) or {}
         self.setWindowTitle("Match the timeline to this clip?")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 12)
         lay.setSpacing(12)
-        w, h = upright(v)
-        lay.addWidget(QLabel(f"{item.name} is {w} x {h} at {float(v.fps):.5g} frames per second."))
+        lay.addWidget(QLabel(f"{item.name} is {v.width} x {v.height} at {float(v.fps):.5g} frames per second."))
         lay.addWidget(_dim(f"The timeline is {tl.width} x {tl.height} at {float(tl.fps):.5g}. The frame rate cannot change once clips are on it."))
         box = QDialogButtonBox()
-        yes = box.addButton("Change the timeline", QDialogButtonBox.ButtonRole.AcceptRole)
+        size, rate = (to.get("width"), to.get("height")) != (tl.width, tl.height), to.get("fps", tl.fps) != tl.fps
+        what = f"{to['width']} x {to['height']}" if size and not rate else f"{float(to['fps']):.5g} frames" if rate and not size else ""
+        yes = box.addButton(f"Change to {what}" if to and what else "Change the timeline", QDialogButtonBox.ButtonRole.AcceptRole)
         yes.setProperty("role", "primary")
         box.addButton("Keep it as it is", QDialogButtonBox.ButtonRole.RejectRole)
         box.accepted.connect(self.accept)
@@ -344,16 +345,14 @@ class MatchDialog(QDialog):
         lay.addWidget(box, 0, Qt.AlignmentFlag.AlignRight)
 
 
-def upright(v) -> tuple[int, int]:
-    return (v.height, v.width) if v.rotation % 180 else (v.width, v.height)
-
-
 def match_fields(item, tl: Timeline) -> dict | None:
     """What to change so that an empty timeline fits a clip. None when it fits already."""
     v = item.video
     if v is None or item.kind not in ("video", "sequence") or not v.fps:
         return None
-    w, h = (x // 2 * 2 for x in upright(v))
+    w, h = v.width // 2 * 2, v.height // 2 * 2
+    if (w > h) == (tl.width > tl.height) and w <= tl.width and h <= tl.height:
+        w, h = tl.width, tl.height  # a smaller clip is no reason to make a smaller film
     fps = min((f for _t, f in RATES), key=lambda f: abs(float(f) - float(v.fps)))
     if abs(float(fps) - float(v.fps)) > 0.02:
         fps = tl.fps  # an unusual or variable rate: keep the timeline's

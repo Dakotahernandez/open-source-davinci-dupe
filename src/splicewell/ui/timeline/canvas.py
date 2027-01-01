@@ -16,7 +16,6 @@ from ...model.types import Timeline, source_time
 from ..theme import color
 from . import gestures as g
 from .cursors import cursor
-from .dialogs import upright
 from .hits import Hit, fade_handle_x, has_handles, hit_test, ruler_hit
 from .paint import ClipPainter, clip_color, name_height, shown_name
 from .view import clamp_height, clips_between
@@ -402,8 +401,7 @@ class TimelineCanvas(QWidget):
             img = thumbs.get(item.path, item.kind, t, h)
             if img is None:  # the nearest picture the film strip already has, until the exact one is ready
                 img = next((x for k in (1, 2, 4) if (x := thumbs.near(item.path, t, h // k)) is not None), None)
-            w, vh = upright(item.video)
-            out.append((img, min(PREVIEW_H * w / max(vh, 1), 220)))
+            out.append((img, min(PREVIEW_H * item.video.width / max(item.video.height, 1), 220)))
         return out
 
     def _paint_tip(self, p: QPainter, lines: list[str], pos: QPointF, pictures=()) -> None:

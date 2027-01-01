@@ -94,16 +94,17 @@ class Documents(QObject):
         self._kept: Project | None = None  # the snapshot that is in the recovery folder
         self._autosaving = False
         self._on_disk: tuple[str, tuple[int, int] | None] = ("", None)  # the project file as we last saw it
-        self._timer = QTimer(self)
+        self._timer = QTimer(self)  # runs from the first change that is not kept yet
+        self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.autosave)
-        self._set_timer()
+        session.project_changed.connect(lambda _a, _b: self._set_timer())
         self._off = self.settings.on_change(lambda k, _v: self._set_timer() if k.startswith("autosave.") else None)
 
     def _set_timer(self) -> None:
-        if self.settings["autosave.on"]:
-            self._timer.start(self.settings["autosave.seconds"] * 1000)
-        else:
+        if not self.settings["autosave.on"]:
             self._timer.stop()
+        elif self.session.dirty and not self._timer.isActive():
+            self._timer.start(self.settings["autosave.seconds"] * 1000)
 
     @property
     def title(self) -> str:
@@ -354,9 +355,12 @@ class Documents(QObject):
             self._autosaving = False
             if ok:
                 self._kept = project
+            if self.session.project is not project:
+                self._set_timer()  # the person went on working meanwhile
 
         def failed(m):
             self._autosaving = False
+            self._timer.start(60_000)  # not at once: the disk may be full
             self.services.notify(f"Autosave did not work: {m}. Save your project to be safe.", "error")
 
         self.services.jobs.run("Autosave", lambda _j: self.recovery.write(project, path, gen), done, failed,

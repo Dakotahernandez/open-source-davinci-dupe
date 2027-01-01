@@ -159,3 +159,20 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+      # The installer by itself, not inside a zip: one click to download it and one to run it.
+      - name: Windows installer as one file
+        id: installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Splicewell-${{ steps.version.outputs.version }}-windows-x64-setup.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Where to get it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "**[Download the Windows installer](${{ steps.installer.outputs.artifact-url }})**, signed in to GitHub, and open it. Windows warns that it does not know the maker: choose **More info**, then **Run anyway**." >> $env:GITHUB_STEP_SUMMARY

@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 DEFAULTS: dict[str, Any] = {
     "general.show_welcome": True,  # show the welcome screen at start
     "autosave.on": True,
-    "autosave.seconds": 60,
+    "autosave.seconds": 3,  # after a change, so a crash costs at most that much work
     "autosave.backups": 20,  # earlier versions kept for each project
     "playback.volume": 100,  # percent, for listening only
     "playback.scrub_sound": True,
@@ -56,7 +56,7 @@ DEFAULTS: dict[str, Any] = {
 }
 LIMITS = {
     "playback.volume": (0, 100),
-    "autosave.seconds": (10, 3600), "autosave.backups": (1, 200), "playback.cache_mb": (128, 65536),
+    "autosave.seconds": (1, 3600), "autosave.backups": (1, 200), "playback.cache_mb": (128, 65536),
     "appearance.ui_scale": (75, 250), "timeline.transition_seconds": (0.04, 10.0),
 }
 

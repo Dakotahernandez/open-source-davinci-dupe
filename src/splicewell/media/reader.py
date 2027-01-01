@@ -23,7 +23,7 @@ import numpy as np
 from .convert import Converter, Orientation, frame_turns
 from .sequence import kind_rate, sequence_files
 from .tags import MARK, Reading, split
-from .timing import start_of, video_stream
+from .timing import rate_of, start_of, video_stream
 
 log = logging.getLogger(__name__)
 FOREVER = Fraction(10**9)
@@ -86,7 +86,7 @@ class VideoReader:
         self.tb = Fraction(s.time_base)
         self.start = start_of(s)
         self._start_pts = s.start_time or 0
-        rate = s.average_rate or s.base_rate or Fraction(24)
+        rate = rate_of(self.container, s) or Fraction(24)
         self.step = 1 / Fraction(rate)
         # Times are rounded to ticks in the file, so a frame may be marked up to a tick late.
         self.eps = self.tb if self.tb < self.step / 4 else self.step / 1000

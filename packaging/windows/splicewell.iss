@@ -30,7 +30,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Tasks]
-Name: desktopicon; Description: "Put a shortcut on the desktop"; Flags: unchecked
+Name: desktopicon; Description: "Put a shortcut on the desktop"
 Name: openprojects; Description: "Open .splicewell project files with Splicewell"
 
 [InstallDelete]

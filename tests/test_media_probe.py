@@ -175,3 +175,24 @@ def test_rates_are_tidied():
 def test_longer_sound_does_not_stretch_the_picture(tmp_path):
     p = make_clip(tmp_path / "x.mkv", 24)
     assert probe(p).duration == 1
+
+
+def test_matroska_without_a_stated_rate_is_counted(tmp_path):
+    """Screen recorders write MKV files with times but no rate, and FFmpeg then says 1000 a second."""
+    path = tmp_path / "recording.mkv"
+    with av.open(str(path), "w") as c:
+        v = c.add_stream("libx264", rate=1000, options={"preset": "ultrafast"})
+        v.codec_context.width, v.codec_context.height, v.codec_context.pix_fmt = 160, 90, "yuv420p"
+        v.codec_context.time_base = Fraction(1, 1000)
+        for i in range(45):
+            f = av.VideoFrame.from_ndarray(numbered_frame(i, 160, 90), "rgb24")
+            f.pts, f.time_base = round(i * 1000 / 30), Fraction(1, 1000)
+            c.mux(v.encode(f))
+        c.mux(v.encode(None))
+    m = probe(path)
+    assert m.video.fps == 30
+    assert abs(m.duration - Fraction(3, 2)) < Fraction(1, 20)
+    src = MediaSource()
+    for i in (0, 31, 7, 44, 20):
+        assert read_number(src.picture(str(path), "video", Fraction(i, 30) + Fraction(1, 200))) == i
+    src.close()

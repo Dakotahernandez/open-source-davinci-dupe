@@ -30,6 +30,8 @@ def new_id() -> str:
 
 @dataclass(frozen=True, slots=True)
 class VideoInfo:
+    """``width`` and ``height`` are of the picture as shown: turned upright, with square pixels."""
+
     width: int
     height: int
     fps: Fraction
@@ -37,7 +39,7 @@ class VideoInfo:
     pix_fmt: str = ""
     bit_depth: int = 8
     has_alpha: bool = False
-    rotation: int = 0  # degrees clockwise needed to show upright
+    rotation: int = 0  # degrees clockwise the stored picture is turned by; width and height already count it
     pixel_aspect: Fraction = Fraction(1)
     primaries: str = "bt709"
     transfer: str = "bt709"

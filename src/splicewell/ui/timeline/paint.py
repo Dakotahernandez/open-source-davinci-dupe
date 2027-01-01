@@ -458,8 +458,7 @@ class ClipPainter(QObject):
         if item is None or item.video is None or self.thumbs is None or body.height() < 16:
             return
         vi = item.video
-        vw, vh = (vi.height, vi.width) if vi.rotation % 180 else (vi.width, vi.height)
-        tw = max(8.0, body.height() * vw * float(vi.pixel_aspect or 1) / max(vh, 1))
+        tw = max(8.0, body.height() * vi.width / max(vi.height, 1))
         want.add(item.path)
         height = round(body.height() * p.device().devicePixelRatio())
         near = getattr(self.thumbs, "near", None)

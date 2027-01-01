@@ -21,7 +21,7 @@ from ..icons import icon
 from .canvas import TimelineCanvas
 from .commands import Commands
 from .controller import TimelineController
-from .dialogs import MatchDialog, match_fields, upright
+from .dialogs import MatchDialog, match_fields
 from .headers import TrackHeaders
 from .paint import ClipPainter
 
@@ -234,11 +234,11 @@ class TimelinePanel(QWidget):
         films = [m for m in items if getattr(m, "video", None) and getattr(m, "kind", "") != "image"]
         share: dict = {}  # seconds of each format: of a mixed lot the most used one counts, not the first
         for m in films:
-            k = (*upright(m.video), m.video.fps)
+            k = (m.video.width, m.video.height, m.video.fps)
             share[k] = share.get(k, 0) + m.duration
-        item = next((m for m in films if share[(*upright(m.video), m.video.fps)] == max(share.values())), None)
+        item = next((m for m in films if share[(m.video.width, m.video.height, m.video.fps)] == max(share.values())), None)
         fields = match_fields(item, tl) if item else None
-        return fields if fields and MatchDialog(item, tl, self).exec() else None
+        return fields if fields and MatchDialog(item, tl, self, fields).exec() else None
 
     def _files(self, paths, where: dict) -> None:
         """Files dropped from the desktop: import them, then place them where they were dropped."""

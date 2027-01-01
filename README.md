@@ -48,8 +48,8 @@ On Linux you may also need a few system libraries. On Ubuntu that is `sudo apt i
 There is no published release yet. The automatic builds make an app for each system, and you can download them while signed in to
 GitHub. Open **Actions**, choose **Build the apps**, pick the newest run with a green tick, and scroll down to **Artifacts**.
 
-* **Windows** 10 (1809) or newer, 64-bit. Unpack the download. It holds an installer (`-setup.exe`, needs no administrator) and a zip
-  that runs from any folder. When "Windows protected your PC" appears, choose **More info** and then **Run anyway**.
+* **Windows** 10 (1809) or newer, 64-bit. Download the file that ends in `-windows-x64-setup.exe` and open it. It needs no administrator.
+  (`Splicewell-windows-x64` holds the same installer and a zip that runs from any folder.) When "Windows protected your PC" appears, choose **More info** and then **Run anyway**.
 * **Mac** with Apple silicon, macOS 13 or newer. Open the `.dmg` and drag Splicewell to Applications. The first time, macOS says it could not check the
   app. Choose **Done**, open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
 * **Linux**, 64-bit, with glibc 2.35 or newer (Ubuntu 22.04 or later). Unpack the archive and run `Splicewell`.

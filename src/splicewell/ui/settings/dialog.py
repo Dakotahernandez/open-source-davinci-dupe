@@ -201,7 +201,7 @@ class SettingsDialog(Dialog):
         w, form, _col = self._page("autosave.")
         self._bind(form, "autosave.on", "Keep unsaved work safe", BoolField(),
                    "Changes go to a recovery file in the background. Your project file changes only when you save.")
-        self._bind(form, "autosave.seconds", "Every", self._number("autosave.seconds", "s", 5))
+        self._bind(form, "autosave.seconds", "After a change", self._number("autosave.seconds", "s", 1))
         self._bind(form, "autosave.backups", "Earlier versions", self._number("autosave.backups", "", 1),
                    "How many earlier versions of each project to keep. Open them with File, Earlier versions.")
         return w

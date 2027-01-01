@@ -23,7 +23,7 @@ from .convert import (
 )
 from .reader import VideoReader, load_still
 from .sequence import DEFAULT_RATE, IMAGE_SUFFIXES, sequence_files, split_number
-from .timing import audio_stream, start_of, time_zero, video_stream
+from .timing import audio_stream, rate_of, start_of, time_zero, video_stream
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mxf", ".mts", ".m2ts", ".ts", ".mpg", ".mpeg", ".wmv", ".flv",
                   ".gif", ".3gp", ".ogv", ".vob", ".dv"}
@@ -40,7 +40,7 @@ def tidy_rate(average: Fraction | None, base: Fraction | None) -> tuple[Fraction
         avg = Fraction(24)
     near = min(RATES, key=lambda r: abs(r - avg))
     if abs(near - avg) / near < Fraction(1, 2500):
-        uneven = bool(base) and abs(Fraction(base) - avg) / avg > Fraction(1, 200) and Fraction(base) / avg != round(Fraction(base) / avg)
+        uneven = bool(base) and abs(Fraction(base) - avg) / avg > Fraction(1, 200) and abs(Fraction(base) / avg - round(Fraction(base) / avg)) > Fraction(1, 100)
         return near, uneven
     if base and Fraction(base) in RATES and abs(Fraction(base) - avg) / avg < Fraction(3, 100):
         return Fraction(base), True
@@ -71,7 +71,7 @@ def _video_length(c, v) -> Fraction:
     # Other containers give a rounded length, or one that counts from zero or belongs to the sound. Look at the last packets.
     tb, start = Fraction(v.time_base), start_of(v)
     total = Fraction(c.duration, av.time_base) if c.duration else Fraction(0)
-    step = 1 / Fraction(v.average_rate or v.base_rate or 24)
+    step = 1 / (rate_of(c, v) or Fraction(24))
     for back in (3, 30, None):
         try:
             c.seek(v.start_time or 0 if back is None else max(int((start + total - back) / tb), v.start_time or 0), stream=v)
@@ -158,7 +158,7 @@ def _probe_stream(p: Path) -> MediaItem:
                 meta["audio_streams"] = tracks
         vi, duration = None, Fraction(0)
         if v is not None:
-            fps, uneven = tidy_rate(v.average_rate, v.base_rate)
+            fps, uneven = tidy_rate(rate_of(c, v, count=True), v.base_rate)
             if uneven:
                 meta["variable_rate"] = True
             duration = _video_length(c, v)
