@@ -1,6 +1,6 @@
 # Where things stand
 
-An honest list for version 0.1.0, last looked over on 26 December 2026. "Tested" means that automatic tests measure the result, for
+An honest list for version 0.1.0, last looked over on 31 December 2026. "Tested" means that automatic tests measure the result, for
 example by reading frame numbers and sound levels back out of an exported file. "Not on real hardware" means
 that nobody has yet sat at a computer of that kind and used it for an edit.
 
@@ -10,6 +10,8 @@ that nobody has yet sat at a computer of that kind and used it for an edit.
   compound clips, and undo for every step.
 * Exact frames from common files (H.264, H.265, ProRes, DNxHR, VP9, AV1, still pictures, picture sequences), mixed frame rates in one
   timeline, turned phone videos and HDR sources brought into Rec.709.
+* Real recordings from phones and GoPros, among them upright ones, changing frame rates, 10-bit HDR and 4K. In December 2026 about
+  250 published sample files were read by a script. None stopped the app, and the ones it cannot read, such as copy-protected files, say why.
 * Position, scale, rotation, crop, opacity, blend modes, speed changes and keyframes with curves.
 * Titles, generators, picture effects and transitions. Each is drawn both by the processor and on the graphics card, and the
   two are compared.
@@ -18,7 +20,7 @@ that nobody has yet sat at a computer of that kind and used it for an edit.
 * A mixer with effects, fades, keyframes, loudness measuring and normalising. In exported files, sound lands within
   a hundredth of a second of where it belongs.
 * Export to MP4, MOV, MKV, MXF, WebM, GIF, WebP, picture sequences and sound files, with a queue, and from a terminal.
-* Saving, earlier versions, recovery after a crash, finding moved media, and collecting a project into one folder.
+* Saving, earlier versions, recovery after a crash (changes are kept within a few seconds), finding moved media, and collecting a project into one folder.
 * Reading and writing EDL, FCPXML and OpenTimelineIO for other programs, and SRT and VTT subtitles.
 
 ## Works, with limits
@@ -28,6 +30,8 @@ that nobody has yet sat at a computer of that kind and used it for an edit.
   frames. Lower the viewer's quality or make proxies.
 * **HDR and camera colour.** HDR and camera log footage can be read and brought into Rec.709. The timeline itself is Rec.709, and
   there is no HDR export or HDR viewing.
+* **Dolby Vision made for streaming.** Files with only a Dolby Vision picture (profile 5) show green and purple colours. Phones
+  record an ordinary HDR picture as well, and that is read.
 * **Memory.** A long project settles at about 2.5 GB, and an export can take it past 3.5 GB. On a computer with 8 GB, close other large programs first.
 * **Without a graphics card.** A 1080p export runs at about 5 to 8 frames a second on a small processor. A few effects, such as strong lens blur and
   noise reduction, can take many seconds for each frame there.
