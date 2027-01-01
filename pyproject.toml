@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "PySide6-Essentials>=6.8",
-  "av>=19",
+  "av>=19,<19.2",  # 19.2.0 cannot finish an MP3 ("output buffer too small")
   "numpy>=2.0",
   "scipy>=1.14",
   "wgpu>=0.22",

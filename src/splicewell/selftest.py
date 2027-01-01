@@ -77,7 +77,17 @@ def encoder_works(name: str) -> bool:
         else:
             cc.sample_rate, cc.layout = 48000, "stereo"
             cc.format = (cc.codec.audio_formats or [av.AudioFormat("s16")])[0]
+            # Two seconds to the end: PyAV 19.2's MP3 encoder opens and runs, then fails as it finishes.
+            cc.time_base, cc.bit_rate = Fraction(1, 48000), 192_000
+            hiss = np.random.default_rng(0).normal(0, 0.1, (2, 96000)).astype(np.float32)
+            to = av.AudioResampler(cc.format, "stereo", 48000, cc.frame_size or 1024)
             cc.open()
+            for k in range(0, hiss.shape[1], 4800):
+                frame = av.AudioFrame.from_ndarray(np.ascontiguousarray(hiss[:, k : k + 4800]), "fltp", "stereo")
+                frame.sample_rate, frame.pts, frame.time_base = 48000, k, cc.time_base
+                for f in to.resample(frame):
+                    cc.encode(f)
+            cc.encode(None)
         return True
     except (av.error.FFmpegError, ValueError, TypeError, OSError, RuntimeError):
         return False
@@ -229,8 +239,9 @@ def run(report_path: str = "") -> int:
         found = encoders()
         for group, (works, missing) in found.items():
             r.say(f"        {group}: {', '.join(works) or 'none'}" + (f" (not on this computer: {', '.join(missing)})" if missing else ""))
-        if "libx264" not in found["On the processor"][0] or "aac" not in found["Sound"][0]:
-            raise RuntimeError("H.264 or AAC is missing")
+        lost = {"libx264", "aac", "libmp3lame", "flac"} - {n for works, _ in found.values() for n in works}
+        if lost:
+            raise RuntimeError(f"These do not work: {', '.join(sorted(lost))}")
         return "listed above"
 
     def sound() -> str:
