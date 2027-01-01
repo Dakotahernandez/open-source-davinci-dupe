@@ -8,14 +8,28 @@ It runs on your own computer. There is no account, and nothing you edit leaves t
 
 ![The grade page, with wheels, curves, nodes and scopes](docs/images/grade.png)
 
-It is young. A lot works and is tested, some of it has never met real camera footage or a real graphics card, and
-there are gaps. [docs/STATUS.md](docs/STATUS.md) says honestly which is which. Keep copies of your footage, and try it on something small first.
+It is young. A lot works and is tested, it has been tried with real phone and GoPro footage, and it has never met a real graphics
+card. There are gaps. [docs/STATUS.md](docs/STATUS.md) says honestly which is which. Keep copies of your footage, and try it on something small first.
 
 ## Get it running
 
+### Download the app
+
+There is no published release yet. The automatic builds make an app for each system, and you can download them while signed in to
+GitHub. Open **Actions**, choose **Build the apps**, pick the newest run with a green tick, and scroll down to **Artifacts**.
+
+* **Windows** 10 (1809) or newer, 64-bit. Download the file that ends in `-windows-x64-setup.exe` and open it. It needs no administrator.
+  (`Splicewell-windows-x64` holds the same installer and a zip that runs from any folder.) When "Windows protected your PC" appears, choose **More info** and then **Run anyway**.
+* **Mac** with Apple silicon, macOS 13 or newer. Open the `.dmg` and drag Splicewell to Applications. The first time, macOS says it could not check the
+  app. Choose **Done**, open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
+* **Linux**, 64-bit, with glibc 2.35 or newer (Ubuntu 22.04 or later). Unpack the archive and run `Splicewell`.
+
+The warnings appear because these builds are not signed with a paid developer certificate. If that makes you uneasy,
+run from the source.
+
 ### From the source
 
-This is the surest way today. You need [Python](https://www.python.org/downloads/) 3.12 or newer. On Windows, tick
+You need [Python](https://www.python.org/downloads/) 3.12 or newer. On Windows, tick
 "Add python.exe to PATH" in its installer. Then download this repository (the green **Code** button, then **Download ZIP**, and unpack it) or
 clone it, open a terminal in its folder and run one line.
 
@@ -42,20 +56,6 @@ python -m splicewell
 ```
 
 On Linux you may also need a few system libraries. On Ubuntu that is `sudo apt install libportaudio2 libxcb-cursor0`.
-
-### As a packaged app
-
-There is no published release yet. The automatic builds make an app for each system, and you can download them while signed in to
-GitHub. Open **Actions**, choose **Build the apps**, pick the newest run with a green tick, and scroll down to **Artifacts**.
-
-* **Windows** 10 (1809) or newer, 64-bit. Download the file that ends in `-windows-x64-setup.exe` and open it. It needs no administrator.
-  (`Splicewell-windows-x64` holds the same installer and a zip that runs from any folder.) When "Windows protected your PC" appears, choose **More info** and then **Run anyway**.
-* **Mac** with Apple silicon, macOS 13 or newer. Open the `.dmg` and drag Splicewell to Applications. The first time, macOS says it could not check the
-  app. Choose **Done**, open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
-* **Linux**, 64-bit, with glibc 2.35 or newer (Ubuntu 22.04 or later). Unpack the archive and run `Splicewell`.
-
-The warnings appear because these builds are not signed with a paid developer certificate. If that makes you uneasy,
-run from the source.
 
 ## Your first five minutes
 
